@@ -15,7 +15,7 @@ export interface LifeState {
 
 export type Side = keyof LifeState;
 
-const KEY = 'ga-spelltable.life';
+const KEY = 'archived-historia.life';
 const DEFAULTS: LifeState = {
   left: { name: 'Player 1', damage: 0, life: 20 },
   right: { name: 'Player 2', damage: 0, life: 20 },

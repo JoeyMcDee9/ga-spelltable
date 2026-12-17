@@ -1,11 +1,11 @@
 {
-  "name": "ga-spelltable",
-  "productName": "GA SpellTable",
+  "name": "archived-historia",
+  "productName": "Archived Historia",
   "private": true,
   "version": "0.1.0",
   "description": "Click cards on a webcam view to identify Grand Archive cards; built for streaming through OBS.",
   "author": {
-    "name": "GA SpellTable"
+    "name": "Archived Historia"
   },
   "type": "module",
   "main": "electron/main.mjs",
@@ -37,8 +37,8 @@
     "vitest": "^2.1.8"
   },
   "build": {
-    "appId": "app.gaspelltable.desktop",
-    "productName": "GA SpellTable",
+    "appId": "app.archivedhistoria.desktop",
+    "productName": "Archived Historia",
     "directories": {
       "output": "release"
     },
@@ -62,7 +62,7 @@
         "deb"
       ],
       "category": "Game",
-      "maintainer": "GA SpellTable"
+      "maintainer": "Archived Historia"
     }
   }
 }

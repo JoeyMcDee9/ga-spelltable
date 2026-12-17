@@ -11,7 +11,7 @@ export interface Settings {
   greenSide: 'left' | 'right';
 }
 
-const KEY = 'ga-spelltable.settings';
+const KEY = 'archived-historia.settings';
 const DEFAULTS: Settings = { mirrored: false, showOutlines: true, resolution: 1080, sidebarSide: 'right', showLife: true, greenSide: 'left' };
 
 /** App settings, kept in localStorage. */

@@ -1,7 +1,7 @@
 // Electron main process: a desktop window around the same web app that runs in the browser.
 //
 // Dev:       npm run app:dev    (Vite dev server with hot reload, loaded into the window)
-// Packaged:  the built app in dist/ is served from app://spelltable/ (see serveDist).
+// Packaged:  the built app in dist/ is served from app://archived-historia/ (see serveDist).
 //
 // Command-line flags (also work on the packaged exe):
 //   --1080p              fixed 1920x1080 page and window, for OBS Window Capture
@@ -12,7 +12,7 @@ import { pathToFileURL } from 'node:url';
 
 const DEV_URL = process.env.VITE_DEV_SERVER_URL;
 const SCHEME = 'app';
-const HOST = 'spelltable';
+const HOST = 'archived-historia';
 
 // OBS captures this window while other windows cover it. Chromium normally stops painting
 // covered or background windows, which freezes the captured image, so keep it rendering.
@@ -64,7 +64,7 @@ function lockDownSession() {
 
 function createWindow(flags) {
   const win = new BrowserWindow({
-    title: 'GA SpellTable',
+    title: 'Archived Historia',
     width: flags.fixed1080p ? 1920 : 1600,
     height: flags.fixed1080p ? 1080 : 900,
     useContentSize: true,

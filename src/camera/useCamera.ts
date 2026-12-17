@@ -16,7 +16,7 @@ export interface CameraState {
   start: (deviceId?: string) => Promise<void>;
 }
 
-const DEVICE_KEY = 'ga-spelltable.camera.device';
+const DEVICE_KEY = 'archived-historia.camera.device';
 
 function stopStream(s: MediaStream | null) {
   s?.getTracks().forEach((t) => t.stop());

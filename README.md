@@ -1,4 +1,4 @@
-# GA SpellTable
+# Archived Historia
 
 A SpellTable-style webcam view for **Grand Archive**. Click a card on the live camera and it is identified. Its art, stats and rules text appear in the sidebar, and you can click a keyword in the text to see its definition. Capture the window in OBS and stream it to Discord.
 
@@ -20,7 +20,7 @@ The same app also runs as an Electron desktop app. It's a window with no browser
 ```sh
 npm run app:dev          # Vite with hot reload, inside the desktop window
 npm run app:start        # build, then run the built app
-npm run dist:win         # Windows installer  → release/GA SpellTable Setup <version>.exe
+npm run dist:win         # Windows installer  → release/Archived Historia Setup <version>.exe
 npm run dist:linux       # AppImage + .deb     → release/  (run this on Linux or in Linux CI)
 ```
 
@@ -31,7 +31,7 @@ Flags (for the dev scripts, put them after `--`, e.g. `npm run app:dev -- --test
 Keys in the window: `F11` fullscreen, `Ctrl+R` reload, `Ctrl+Shift+I` dev tools.
 
 Notes:
-- The built page is served from `app://spelltable/`. Settings and life totals are stored per origin, so the desktop app and the browser version keep separate settings.
+- The built page is served from `app://archived-historia/`. Settings and life totals are stored per origin, so the desktop app and the browser version keep separate settings.
 - The only permission granted is camera/microphone; links open in your normal browser.
 - The installer isn't code-signed yet, so Windows SmartScreen will warn on first run ("More info → Run anyway"). There's no custom icon yet either.
 
