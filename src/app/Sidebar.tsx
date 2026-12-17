@@ -1,0 +1,108 @@
+import { titleCase } from '../data/cardMeta';
+import { IMAGE_HOST } from '../recog/match/loadMatcher';
+import type { Confidence } from '../recog/match/types';
+import { RulesText } from './RulesText';
+import type { ShownCard } from './useClickScan';
+
+interface Props {
+  current: ShownCard | null;
+  confidence: Confidence | null;
+  alternatives: ShownCard[];
+  history: ShownCard[];
+  ready: boolean;
+  loadError: string | null;
+  onShow: (card: ShownCard, correction?: boolean) => void;
+}
+
+const imageOf = (c: ShownCard) => IMAGE_HOST + c.entry.img;
+
+export function Sidebar({ current, confidence, alternatives, history, ready, loadError, onShow }: Props) {
+  return (
+    <aside className="sidebar">
+      <div className="sidebar-main">
+        {loadError ? (
+          <div className="empty error">{loadError}</div>
+        ) : !ready ? (
+          <div className="empty">Loading card recognition…</div>
+        ) : current ? (
+          <CardView card={current} />
+        ) : (
+          <div className="empty">Click a card on the table to see it here.</div>
+        )}
+        {confidence === 'possible' && alternatives.length > 0 && (
+          <div className="alternatives">
+            <div className="label">Not it? Did you mean</div>
+            <div className="alt-list">
+              {alternatives.map((a) => (
+                <button key={a.key} type="button" onClick={() => onShow(a, true)} title={a.entry.n}>
+                  <img src={imageOf(a)} alt={a.entry.n} loading="lazy" />
+                  <span>{a.entry.n}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+      {history.length > 1 && (
+        <div className="history">
+          {history.map((h) => (
+            <button key={h.key} type="button" className={h.key === current?.key ? 'active' : undefined} onClick={() => onShow(h)} title={h.entry.n}>
+              <img src={imageOf(h)} alt={h.entry.n} loading="lazy" />
+            </button>
+          ))}
+        </div>
+      )}
+    </aside>
+  );
+}
+
+function CardView({ card }: { card: ShownCard }) {
+  const m = card.meta;
+  const typeLine = m ? [m.ty.map(titleCase).join(' '), m.st.length ? `— ${m.st.map(titleCase).join(' ')}` : ''].join(' ').trim() : '';
+  const stats: [string, number | null][] = m
+    ? [
+        ['Level', m.lv],
+        ['Power', m.pw],
+        ['Life', m.li],
+        ['Durability', m.du],
+      ]
+    : [];
+  return (
+    <div className="card-view">
+      <img key={card.entry.e} className="card-image" src={imageOf(card)} alt={card.entry.n} />
+      <div className="card-head">
+        <h2>{card.entry.n}</h2>
+        {m && (m.cm !== null || m.cr !== null) && (
+          <div className="costs">
+            {m.cm !== null && <span className="cost memory" title="Memory cost">{m.cm}</span>}
+            {m.cr !== null && <span className="cost reserve" title="Reserve cost">{m.cr}</span>}
+          </div>
+        )}
+      </div>
+      {m && (
+        <>
+          <div className="type-line">{typeLine}</div>
+          <div className="tags">
+            {m.el.map((e) => (
+              <span key={e} className={`tag el-${e.toLowerCase()}`}>{titleCase(e)}</span>
+            ))}
+            {m.cl.map((c) => (
+              <span key={c} className="tag">{titleCase(c)}</span>
+            ))}
+          </div>
+          {stats.some(([, v]) => v !== null) && (
+            <div className="stats">
+              {stats.map(([k, v]) => v !== null && (
+                <div key={k} className="stat">
+                  <span className="stat-value">{v}</span>
+                  <span className="stat-name">{k}</span>
+                </div>
+              ))}
+            </div>
+          )}
+          {m.tx && <RulesText text={m.tx} />}
+        </>
+      )}
+    </div>
+  );
+}

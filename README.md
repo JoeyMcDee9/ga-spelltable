@@ -1,0 +1,95 @@
+# GA SpellTable
+
+A SpellTable-style webcam view for **Grand Archive**. Click a card on the live camera and it is identified. Its art, stats and rules text appear in the sidebar, and you can click a keyword in the text to see its definition. Capture the window in OBS and stream it to Discord.
+
+v1 handles your own camera only. A two-player version is planned later.
+
+## Run it
+
+```sh
+npm install
+npm run dev        # http://localhost:5173
+```
+
+- Browsers allow camera access on `localhost` without HTTPS.
+- To try the app without a webcam, open http://localhost:5173/?testtable. That gives a fake table with real card images. To choose the cards, add edition ids: `?testtable=gx83sfhvfi,2zw7a98f7b`.
+
+## Desktop app (Windows / Linux)
+The same app also runs as an Electron desktop app. It's a window with no browser bars, it keeps rendering while covered so OBS capture doesn't freeze, and it doesn't need a browser at all.
+
+```sh
+npm run app:dev          # Vite with hot reload, inside the desktop window
+npm run app:start        # build, then run the built app
+npm run dist:win         # Windows installer  → release/GA SpellTable Setup <version>.exe
+npm run dist:linux       # AppImage + .deb     → release/  (run this on Linux or in Linux CI)
+```
+
+Flags (for the dev scripts, put them after `--`, e.g. `npm run app:dev -- --testtable`; the installed exe takes them directly):
+- `--1080p` sizes the window to exactly 1920×1080 and locks it, for OBS.
+- `--testtable[=ids]` uses the fake table instead of a webcam.
+
+Keys in the window: `F11` fullscreen, `Ctrl+R` reload, `Ctrl+Shift+I` dev tools.
+
+Notes:
+- The built page is served from `app://spelltable/`. Settings and life totals are stored per origin, so the desktop app and the browser version keep separate settings.
+- The only permission granted is camera/microphone; links open in your normal browser.
+- The installer isn't code-signed yet, so Windows SmartScreen will warn on first run ("More info → Run anyway"). There's no custom icon yet either.
+
+### Controls
+| | |
+|---|---|
+| Click a card | identify it and show it in the sidebar |
+| Click a highlighted keyword | show its definition |
+| `H` | settings: camera, resolution, mirror, outline, sidebar side |
+| `Esc` | close the keyword popup, or clear the shown card |
+| `Q` / `A` | left player: +1 / −1 damage (`Shift` for 5) |
+| `P` / `L` | right player: +1 / −1 damage (`Shift` for 5) |
+| Click / right-click a damage number | +1 / −1 damage |
+
+### Life counter
+A gold-edged band across the top of the table view counts each player's **damage up from 0**. Under the counts, each player's bar grows from the centre out toward their edge of the screen, and it reaches the edge when their damage equals their champion's life. There is one notch per point of life. In settings (`H`) you can set names and life totals, swap which side is green and which is red, start a new game, or hide the band. The counts are saved, so reloading the page mid-stream doesn't lose them.
+
+If a match isn't certain, a **"Not it? Did you mean…"** row lets you pick the right card with one click. The strip at the bottom of the sidebar reopens the last 8 cards.
+
+## Streaming with OBS
+1. Open the app in its own window with no browser bars:
+   `chrome --app=http://localhost:5173/?layout=1080p`
+   `?layout=1080p` fixes the page at 1920×1080.
+2. In OBS, add a **Window Capture** source for that window. Don't use a Browser Source: an OBS Browser Source can't easily use the webcam, and you can't click inside it without the "Interact" dialog.
+3. Stream through OBS's virtual camera, or share the OBS window, in Discord.
+
+Only one app can use a webcam at a time on most systems, so **don't also add the webcam as a source in OBS**. The app's window already shows it.
+
+## How it works
+Card recognition comes from [ga-scanner](../ga-scanner) and runs entirely in the browser, with no server.
+
+1. **Locate** (`src/recog/detect/locate.ts`, run in a Web Worker): OpenCV.js searches windows of increasing size around the click point for card-shaped outlines that contain the point. The whole frame is searched last.
+2. **Flatten**: each outline is perspective-warped to a flat 500×700 card from the full-resolution frame.
+3. **Match** (`src/recog/match/`): perceptual hashes of the art and the whole card are compared against the index of every printing. That takes about 1 ms. Upside-down cards are handled. The best result across the candidate outlines wins (`recognize.ts`).
+4. **Show**: card details come from `public/index/cards-meta-v1.json`. Images are loaded from `api.gatcg.com`.
+
+### Card data
+`public/index/cards-v1.json` (the match index) and `cards-meta-v1.json` (card details) are copied from ga-scanner, which rebuilds them from the Grand Archive API. To refresh them after new sets:
+
+```sh
+npm run sync-data            # copies from ../ga-scanner/public/index
+```
+
+### Keyword glossary
+`src/data/keywords.json`: most definitions are the **official reminder text** printed on cards. Entries with `"verify": true` are short summaries written for this app, mostly the `On …` triggers, `Banish`/`REST` costs and `Champion Lineage`. Check those against the Comprehensive Rules. To add a keyword, add `{ "term", "text" }`. Add a `"match"` regex for variants such as `"Ranged \\d+"`.
+
+These mechanics are known to be missing because no reminder text was found for them: Kindle, Deluge, Harmonize, Upkeep, Cardistry, Equestrian, Balance, Elysian Aura, On Premiere.
+
+## Tests
+```sh
+npm test
+```
+- **Detection and matching unit tests**, ported from ga-scanner.
+- **Click-to-locate tests** on a synthetic table.
+- **An end-to-end test**: real card images on a 1280×720 table (cards 100–220 px tall, including sideways and upside-down ones). Each is clicked and must be identified. It needs ga-scanner's image cache at `C:/dev/ga-scanner/cache/images` and is skipped without it.
+- **Keyword tokenizer tests.**
+
+## Later
+- An AI matcher (DINOv2) as a second check for hard lighting and glare. ga-scanner already has it.
+- Reading the exact printing (set line). This needs close-up cards.
+- Moving `src/recog` into a package shared with ga-scanner, ahead of the two-player version.
