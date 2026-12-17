@@ -11,16 +11,22 @@ import { VideoStage } from './VideoStage';
 export function App() {
   const [settings, update] = useSettings();
   const camera = useCamera(settings.resolution);
-  const { state, scan, show, clear, dismissMessage } = useClickScan();
+  const { state, scan, show, search, clear, dismissMessage } = useClickScan();
   const { life, add, set, reset } = useLife();
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
       const k = e.key.toLowerCase();
       const n = e.shiftKey ? 5 : 1;
-      if (k === 'h') setSettingsOpen((o) => !o);
+      // Card search: / or Ctrl+F.
+      if (e.key === '/' || ((e.ctrlKey || e.metaKey) && k === 'f')) {
+        setSearchOpen(true);
+        e.preventDefault();
+      } else if (e.ctrlKey || e.metaKey || e.altKey) return;
+      else if (k === 'h') setSettingsOpen((o) => !o);
       // Damage: Q / A for the left player, P / L for the right (Shift: 5 at a time).
       else if (k === 'q') add('left', n);
       else if (k === 'a') add('left', -n);
@@ -74,6 +80,9 @@ export function App() {
         ready={state.ready}
         loadError={state.loadError}
         onShow={show}
+        search={search}
+        searchOpen={searchOpen}
+        setSearchOpen={setSearchOpen}
       />
     </div>
   );

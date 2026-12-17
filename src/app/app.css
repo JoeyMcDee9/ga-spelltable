@@ -133,6 +133,39 @@ html.fixed-1080p .card-image { max-height: 560px; }
 .history button.active { border-color: var(--accent); }
 .history img { display: block; width: 100%; border-radius: 4px; }
 
+/* ---- Card search ---- */
+.search-open {
+  display: flex; align-items: center; gap: 8px; margin: 12px 18px 0; padding: 8px 12px;
+  background: var(--panel-2); border: 1px solid #2c3340; border-radius: 8px;
+  color: var(--muted); font-size: 14px; cursor: pointer; text-align: left;
+}
+.search-open:hover { color: var(--text); border-color: #3a4352; }
+.search-open kbd { margin-left: auto; }
+.search-icon { flex: none; }
+.card-search { display: flex; flex-direction: column; height: 100%; }
+.search-box {
+  display: flex; align-items: center; gap: 8px; padding: 0 6px 0 12px;
+  background: var(--panel-2); border: 1px solid var(--accent); border-radius: 8px; color: var(--muted);
+}
+.search-box input {
+  flex: 1; min-width: 0; padding: 10px 0; background: none; border: none; outline: none;
+  color: var(--text); font: inherit; font-size: 17px;
+}
+.search-box input::-webkit-search-cancel-button { display: none; }
+.search-close { background: none; border: none; color: var(--muted); font-size: 22px; line-height: 1; padding: 2px 6px; cursor: pointer; }
+.search-close:hover { color: var(--text); }
+.search-hint { color: var(--muted); font-size: 14px; padding: 14px 4px; line-height: 1.5; }
+.search-results { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.search-results button {
+  display: flex; align-items: center; gap: 12px; width: 100%; padding: 6px 8px;
+  background: none; border: 1px solid transparent; border-radius: 8px; cursor: pointer; text-align: left;
+}
+.search-results button.selected { background: var(--panel-2); border-color: #3a4352; }
+.search-results img { width: 44px; aspect-ratio: 63 / 88; object-fit: cover; border-radius: 4px; background: #0b0d11; flex: none; }
+.result-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.result-name { font-size: 16px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.result-type { font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 /* ---- Life counter: a gold-edged band across the top of the table view ---- */
 .stage-wrap { display: flex; flex-direction: column; }
 .stage-area { position: relative; flex: 1; min-height: 0; }

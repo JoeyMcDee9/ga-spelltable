@@ -2,10 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { getDetector } from '../recog/detect/detectorClient';
 import type { Quad } from '../recog/detect/quad';
 import type { Point } from '../recog/geometry';
-import { getMatcher } from '../recog/match/loadMatcher';
+import { getCardIndex, getMatcher } from '../recog/match/loadMatcher';
 import { recognize } from '../recog/match/recognize';
 import type { CardCandidate, Confidence, IndexEntry, Matcher } from '../recog/match/types';
 import { loadCardMeta, type CardMeta, type CardMetaFile } from '../data/cardMeta';
+import { buildCardSearch, searchCards, type SearchItem } from '../data/cardSearch';
 
 export interface ShownCard {
   /** Card key: card id, or "<id>:back" for a flip card's back face. */
@@ -54,20 +55,25 @@ export function useClickScan() {
   });
   const matcher = useRef<Matcher | null>(null);
   const meta = useRef<CardMetaFile | null>(null);
+  const searchItems = useRef<SearchItem[]>([]);
   const busy = useRef(false);
   const outlineId = useRef(0);
 
   useEffect(() => {
-    Promise.all([getDetector().ready, getMatcher(), loadCardMeta()])
-      .then(([, m, md]) => {
+    Promise.all([getDetector().ready, getMatcher(), loadCardMeta(), getCardIndex()])
+      .then(([, m, md, index]) => {
         matcher.current = m;
         meta.current = md;
+        searchItems.current = buildCardSearch(index.entries);
         setState((s) => ({ ...s, ready: true }));
       })
       .catch((err: Error) => setState((s) => ({ ...s, loadError: err.message })));
   }, []);
 
   const toShown = (entry: IndexEntry): ShownCard => ({ key: keyOf(entry), entry, meta: meta.current?.cards[keyOf(entry)] ?? null });
+
+  /** Cards whose name matches `query` (for looking a card up when a scan can't find it). */
+  const search = useCallback((query: string, limit?: number): ShownCard[] => searchCards(searchItems.current, query, limit).map((i) => toShown(i.entry)), []);
   const fromCandidate = (c: CardCandidate) => toShown(c.editions[0].entry);
 
   /**
@@ -100,12 +106,12 @@ export function useClickScan() {
       const rec = recognize(matcher.current, quads, images);
       const id = ++outlineId.current;
       if (!rec) {
-        setState((s) => ({ ...s, scanning: null, outline: null, message: "Couldn't find a card there." }));
+        setState((s) => ({ ...s, scanning: null, outline: null, message: "Couldn't find a card there. Press / to search by name." }));
         return;
       }
       const { candidates, confidence } = rec.result;
       if (confidence === 'none' || !candidates.length) {
-        setState((s) => ({ ...s, scanning: null, outline: { quad: rec.quad, ok: false, id }, message: "Couldn't recognise that card. Try again with less glare." }));
+        setState((s) => ({ ...s, scanning: null, outline: { quad: rec.quad, ok: false, id }, message: "Couldn't recognise that card. Try again with less glare, or press / to search by name." }));
         return;
       }
       const card = fromCandidate(candidates[0]);
@@ -129,5 +135,5 @@ export function useClickScan() {
   const dismissMessage = useCallback(() => setState((s) => ({ ...s, message: null })), []);
   const clear = useCallback(() => setState((s) => ({ ...s, current: null, alternatives: [], outline: null, confidence: null })), []);
 
-  return { state, scan, show, clear, dismissMessage };
+  return { state, scan, show, search, clear, dismissMessage };
 }

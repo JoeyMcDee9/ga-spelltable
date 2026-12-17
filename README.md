@@ -40,6 +40,7 @@ Notes:
 |---|---|
 | Click a card | identify it and show it in the sidebar |
 | Click a highlighted keyword | show its definition |
+| **Search cards** button, `/` or `Ctrl+F` | look a card up by name when a scan can't identify it; type, then click a result or use `↑`/`↓` and `Enter` (`Esc` closes) |
 | `H` | settings: camera, resolution, mirror, outline, sidebar side |
 | `Esc` | close the keyword popup, or clear the shown card |
 | `Q` / `A` | left player: +1 / −1 damage (`Shift` for 5) |

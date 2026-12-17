@@ -1,6 +1,7 @@
 import { titleCase } from '../data/cardMeta';
 import { IMAGE_HOST } from '../recog/match/loadMatcher';
 import type { Confidence } from '../recog/match/types';
+import { CardSearch, SearchIcon } from './CardSearch';
 import { RulesText } from './RulesText';
 import type { ShownCard } from './useClickScan';
 
@@ -12,24 +13,41 @@ interface Props {
   ready: boolean;
   loadError: string | null;
   onShow: (card: ShownCard, correction?: boolean) => void;
+  search: (query: string) => ShownCard[];
+  searchOpen: boolean;
+  setSearchOpen: (open: boolean) => void;
 }
 
 const imageOf = (c: ShownCard) => IMAGE_HOST + c.entry.img;
 
-export function Sidebar({ current, confidence, alternatives, history, ready, loadError, onShow }: Props) {
+export function Sidebar({ current, confidence, alternatives, history, ready, loadError, onShow, search, searchOpen, setSearchOpen }: Props) {
+  // A pick replaces an unsure scan result in the history, like a "Did you mean" pick.
+  const pick = (card: ShownCard) => {
+    onShow(card, confidence === 'possible');
+    setSearchOpen(false);
+  };
   return (
     <aside className="sidebar">
+      {ready && !searchOpen && (
+        <button type="button" className="search-open" onClick={() => setSearchOpen(true)} title="Look up a card by name (/)">
+          <SearchIcon />
+          Search cards
+          <kbd>/</kbd>
+        </button>
+      )}
       <div className="sidebar-main">
-        {loadError ? (
+        {ready && searchOpen ? (
+          <CardSearch search={search} onPick={pick} onClose={() => setSearchOpen(false)} />
+        ) : loadError ? (
           <div className="empty error">{loadError}</div>
         ) : !ready ? (
           <div className="empty">Loading card recognition…</div>
         ) : current ? (
           <CardView card={current} />
         ) : (
-          <div className="empty">Click a card on the table to see it here.</div>
+          <div className="empty">Click a card on the table to see it here, or search for it by name.</div>
         )}
-        {confidence === 'possible' && alternatives.length > 0 && (
+        {!searchOpen && confidence === 'possible' && alternatives.length > 0 && (
           <div className="alternatives">
             <div className="label">Not it? Did you mean</div>
             <div className="alt-list">
