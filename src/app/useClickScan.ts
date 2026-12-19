@@ -16,19 +16,35 @@ export interface ShownCard {
   meta: CardMeta | null;
 }
 
+/** Which video a scan or outline belongs to (multiplayer has two). */
+export type ScanTarget = 'local' | 'remote';
+
 export interface ScanOutline {
   quad: Quad;
   ok: boolean;
   /** Changes on every scan, so the overlay can restart its fade. */
   id: number;
+  target: ScanTarget;
 }
+
+export interface ScanPoint extends Point {
+  target: ScanTarget;
+}
+
+/** What's under a point: a card (with the matched outline), or why not. */
+export type Identified =
+  | { ok: true; card: ShownCard; confidence: 'strong' | 'possible'; alternatives: ShownCard[]; quad: Quad }
+  | { ok: false; reason: 'nocard' | 'unrecognised'; quad?: Quad };
+
+const NO_CARD = "Couldn't find a card there. Press / to search by name.";
+const UNRECOGNISED = "Couldn't recognise that card. Try again with less glare, or press / to search by name.";
 
 export interface ScanState {
   /** Loading the detector (OpenCV) and card data. */
   ready: boolean;
   loadError: string | null;
-  /** Where a scan is running (frame pixels). */
-  scanning: Point | null;
+  /** Where a scan is running (frame pixels of its target video). */
+  scanning: ScanPoint | null;
   current: ShownCard | null;
   confidence: Confidence | null;
   /** Other likely cards when the match wasn't confident ("Did you mean…"). */
@@ -56,6 +72,7 @@ export function useClickScan() {
   const matcher = useRef<Matcher | null>(null);
   const meta = useRef<CardMetaFile | null>(null);
   const searchItems = useRef<SearchItem[]>([]);
+  const byEdition = useRef(new Map<string, IndexEntry>());
   const championItems = useRef<SearchItem[]>([]);
   const busy = useRef(false);
   const outlineId = useRef(0);
@@ -66,6 +83,7 @@ export function useClickScan() {
         matcher.current = m;
         meta.current = md;
         searchItems.current = buildCardSearch(index.entries);
+        byEdition.current = new Map(index.entries.map((e) => [e.e, e]));
         championItems.current = searchItems.current
           .filter((i) => md.cards[i.key]?.ty.includes('CHAMPION'))
           .sort((a, b) => a.norm.localeCompare(b.norm));
@@ -104,46 +122,86 @@ export function useClickScan() {
     });
   }, []);
 
-  /** Identify the card under `point` (video frame pixels) in the video's current frame. */
-  const scan = useCallback(async (video: HTMLVideoElement, point: Point) => {
-    if (busy.current || !matcher.current) return;
-    if (point.x < 0 || point.y < 0 || point.x > video.videoWidth || point.y > video.videoHeight) return;
-    busy.current = true;
-    setState((s) => ({ ...s, scanning: point, message: null }));
-    try {
-      const frame = await createImageBitmap(video);
-      const { quads, images } = await getDetector().locate(frame, point);
-      const rec = recognize(matcher.current, quads, images);
-      const id = ++outlineId.current;
-      if (!rec) {
-        setState((s) => ({ ...s, scanning: null, outline: null, message: "Couldn't find a card there. Press / to search by name." }));
-        return;
+  /** A card by edition id (from our own index only). */
+  const cardByEdition = useCallback((edition: string): ShownCard | null => {
+    const e = byEdition.current.get(edition);
+    return e ? toShown(e) : null;
+  }, []);
+  /** A card by card key ("<id>" or "<id>:back"), shown with its search printing. */
+  const cardByKey = useCallback((key: string): ShownCard | null => {
+    const item = searchItems.current.find((i) => i.key === key);
+    return item ? toShown(item.entry) : null;
+  }, []);
+
+  /** What card is under `point` (frame pixels) in a video's current frame. No state changes. */
+  const identify = useCallback(async (video: HTMLVideoElement, point: Point): Promise<Identified> => {
+    if (!matcher.current) throw new Error('Card recognition is still loading.');
+    const frame = await createImageBitmap(video);
+    const { quads, images } = await getDetector().locate(frame, point);
+    const rec = recognize(matcher.current, quads, images);
+    if (!rec) return { ok: false, reason: 'nocard' };
+    const { candidates, confidence } = rec.result;
+    if (confidence === 'none' || !candidates.length) return { ok: false, reason: 'unrecognised', quad: rec.quad };
+    return {
+      ok: true,
+      card: fromCandidate(candidates[0]),
+      confidence,
+      alternatives: confidence === 'possible' ? candidates.slice(1, 4).map(fromCandidate) : [],
+      quad: rec.quad,
+    };
+  }, []);
+
+  /** Show what a scan found (or say why it didn't), with its outline on the target video. */
+  const present = useCallback((result: Identified, target: ScanTarget) => {
+    const id = ++outlineId.current;
+    setState((s) => {
+      if (!result.ok) {
+        return {
+          ...s,
+          scanning: null,
+          outline: result.quad ? { quad: result.quad, ok: false, id, target } : null,
+          message: result.reason === 'nocard' ? NO_CARD : UNRECOGNISED,
+        };
       }
-      const { candidates, confidence } = rec.result;
-      if (confidence === 'none' || !candidates.length) {
-        setState((s) => ({ ...s, scanning: null, outline: { quad: rec.quad, ok: false, id }, message: "Couldn't recognise that card. Try again with less glare, or press / to search by name." }));
-        return;
-      }
-      const card = fromCandidate(candidates[0]);
-      setState((s) => ({
+      const card = result.card;
+      return {
         ...s,
         scanning: null,
         current: card,
-        confidence,
-        alternatives: confidence === 'possible' ? candidates.slice(1, 4).map(fromCandidate) : [],
-        outline: { quad: rec.quad, ok: true, id },
+        confidence: result.confidence,
+        alternatives: result.alternatives,
+        outline: { quad: result.quad, ok: true, id, target },
         history: [card, ...s.history.filter((h) => h.key !== card.key)].slice(0, HISTORY),
         message: null,
-      }));
-    } catch (err) {
-      setState((s) => ({ ...s, scanning: null, message: `Scan failed: ${(err as Error).message}` }));
-    } finally {
-      busy.current = false;
-    }
+      };
+    });
   }, []);
+
+  /**
+   * Identify and show the card under `point` (video frame pixels). `viaPeer` (multiplayer, the
+   * opponent's video) asks the opponent's app first, which looks at its full-quality camera;
+   * if it returns nothing, the received video is scanned here instead.
+   */
+  const scan = useCallback(
+    async (video: HTMLVideoElement, point: Point, target: ScanTarget = 'local', viaPeer?: () => Promise<Identified | null>) => {
+      if (busy.current || !matcher.current) return;
+      if (point.x < 0 || point.y < 0 || point.x > video.videoWidth || point.y > video.videoHeight) return;
+      busy.current = true;
+      setState((s) => ({ ...s, scanning: { ...point, target }, message: null }));
+      try {
+        const remote = viaPeer ? await viaPeer() : null;
+        present(remote ?? (await identify(video, point)), target);
+      } catch (err) {
+        setState((s) => ({ ...s, scanning: null, message: `Scan failed: ${(err as Error).message}` }));
+      } finally {
+        busy.current = false;
+      }
+    },
+    [identify, present],
+  );
 
   const dismissMessage = useCallback(() => setState((s) => ({ ...s, message: null })), []);
   const clear = useCallback(() => setState((s) => ({ ...s, current: null, alternatives: [], outline: null, confidence: null })), []);
 
-  return { state, scan, show, search, searchChampions, clear, dismissMessage };
+  return { state, scan, identify, show, search, searchChampions, cardByEdition, cardByKey, clear, dismissMessage };
 }

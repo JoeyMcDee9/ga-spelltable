@@ -6,6 +6,10 @@
 // Command-line flags (also work on the packaged exe):
 //   --1080p              fixed 1920x1080 page and window, for OBS Window Capture
 //   --testtable[=ids]    fake camera showing card images, for trying it without a webcam
+//   --stream / --mp      open Stream (Discord) or Multiplayer directly, skipping the home screen
+//   --fake-mic           a built-in test microphone (a beep) instead of a real one (tests)
+//   --multi=<n>          allow several windows at once, each with its own settings (n = 1, 2, …),
+//                        to try multiplayer against yourself on one computer
 import { app, BrowserWindow, Menu, net, protocol, session, shell } from 'electron';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -27,11 +31,16 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 function readFlags(argv) {
-  const flags = { fixed1080p: false, testtable: null };
+  const flags = { fixed1080p: false, testtable: null, mode: null, multi: null, fakeMic: false };
   for (const arg of argv) {
     if (arg === '--1080p' || arg === '--layout=1080p') flags.fixed1080p = true;
     else if (arg === '--testtable') flags.testtable = '';
     else if (arg.startsWith('--testtable=')) flags.testtable = arg.slice('--testtable='.length);
+    else if (arg === '--stream') flags.mode = 'stream';
+    else if (arg === '--mp') flags.mode = 'mp';
+    else if (arg === '--fake-mic') flags.fakeMic = true;
+    else if (arg === '--multi') flags.multi = '2';
+    else if (arg.startsWith('--multi=')) flags.multi = arg.slice('--multi='.length).replace(/[^\w-]/g, '') || '2';
   }
   return flags;
 }
@@ -40,6 +49,8 @@ function pageUrl(flags) {
   const url = new URL(DEV_URL ?? `${SCHEME}://${HOST}/index.html`);
   if (flags.fixed1080p) url.searchParams.set('layout', '1080p');
   if (flags.testtable !== null) url.searchParams.set('testtable', flags.testtable);
+  if (flags.mode) url.searchParams.set('mode', flags.mode);
+  if (flags.fakeMic) url.searchParams.set('fakemic', '');
   // URLSearchParams writes "testtable=" for a bare flag; the app treats both the same.
   return url.toString();
 }
@@ -57,14 +68,16 @@ function serveDist() {
 
 function lockDownSession() {
   const ses = session.defaultSession;
-  // The only permission the app needs is the camera (and, later, the microphone for 2P).
-  ses.setPermissionRequestHandler((_wc, permission, callback) => callback(permission === 'media'));
-  ses.setPermissionCheckHandler((_wc, permission) => permission === 'media');
+  // Camera and microphone, plus writing to the clipboard (the "Copy code" button). Reading
+  // the clipboard is not allowed.
+  const allowed = new Set(['media', 'clipboard-sanitized-write']);
+  ses.setPermissionRequestHandler((_wc, permission, callback) => callback(allowed.has(permission)));
+  ses.setPermissionCheckHandler((_wc, permission) => allowed.has(permission));
 }
 
 function createWindow(flags) {
   const win = new BrowserWindow({
-    title: 'Archived Historia',
+    title: flags.multi ? `Archived Historia (${flags.multi})` : 'Archived Historia',
     width: flags.fixed1080p ? 1920 : 1600,
     height: flags.fixed1080p ? 1080 : 900,
     useContentSize: true,
@@ -76,6 +89,8 @@ function createWindow(flags) {
       nodeIntegration: false,
       sandbox: true,
       backgroundThrottling: false,
+      // The opponent's voice should play without waiting for a click.
+      autoplayPolicy: 'no-user-gesture-required',
     },
   });
 
@@ -103,15 +118,21 @@ function createWindow(flags) {
     }
   });
 
+  // Keep our window title (with the --multi number) instead of the page's.
+  win.on('page-title-updated', (e) => e.preventDefault());
   void win.loadURL(pageUrl(flags));
   return win;
 }
 
-// One window only: a second launch focuses the first.
-if (!app.requestSingleInstanceLock()) {
+const flags = readFlags(process.argv);
+if (flags.fakeMic) app.commandLine.appendSwitch('use-fake-device-for-media-stream');
+// --multi=<n>: its own settings folder, so two windows don't share localStorage.
+if (flags.multi) app.setPath('userData', `${app.getPath('userData')}-${flags.multi}`);
+
+// One window only (a second launch focuses the first), unless --multi.
+if (!flags.multi && !app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  const flags = readFlags(process.argv);
   let win = null;
   app.on('second-instance', () => {
     if (!win) return;

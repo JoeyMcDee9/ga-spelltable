@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { CameraState } from '../camera/useCamera';
 import { titleCase } from '../data/cardMeta';
 import { IMAGE_HOST } from '../recog/match/loadMatcher';
@@ -24,6 +25,10 @@ interface Props {
   onOpenSettings: () => void;
   life: LifeState;
   onSetChampion: (side: Side, card: ShownCard) => void;
+  /** More buttons beside the camera button (multiplayer: microphone). */
+  extraTools?: ReactNode;
+  /** Shown under the card area (multiplayer: the chat log). */
+  footer?: ReactNode;
 }
 
 const imageOf = (c: ShownCard) => IMAGE_HOST + c.entry.img;
@@ -45,6 +50,7 @@ export function Sidebar(props: Props) {
             <kbd>/</kbd>
           </button>
           <CameraMenu camera={props.camera} />
+          {props.extraTools}
           <button type="button" className="tool-btn" onClick={props.onOpenSettings} title="Settings (H)">
             <GearIcon />
           </button>
@@ -85,6 +91,7 @@ export function Sidebar(props: Props) {
           ))}
         </div>
       )}
+      {props.footer}
     </aside>
   );
 }
