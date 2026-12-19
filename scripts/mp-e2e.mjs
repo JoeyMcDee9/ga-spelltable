@@ -231,7 +231,7 @@ try {
   await a.shot('6-view-p2');
   await a.key('3', 'Digit3', 51);
   await sleep(300);
-  check(await a.eval(`document.querySelectorAll('.tile.half').length === 2`), 'both: two equal tables');
+  check(await a.eval(`(() => { const [h, g] = ['.tile.host.half', '.tile.guest.half'].map((q) => document.querySelector(q)?.getBoundingClientRect()); return !!h && !!g && Math.abs(h.height - g.height) < 2 && Math.abs(h.left - g.left) < 2 && g.top >= h.bottom; })()`), 'both: two equal tables, Player 1 on top, Player 2 below');
   await a.shot('7-view-both');
   await b.shot('8-player2-view');
 

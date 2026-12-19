@@ -31,7 +31,7 @@ interface Props {
 }
 
 /**
- * Both players' tables. Player 1 (host) is always on the left when side by side, on both
+ * Both players' tables. In the Both view Player 1 (host) is always on top, on both
  * screens, so "Player 1" and "Player 2" mean the same to both players. Both videos stay mounted when
  * the layout changes, so switching modes never interrupts the picture.
  */

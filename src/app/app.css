@@ -409,7 +409,9 @@ button.primary:hover { filter: brightness(1.08); }
 
 /* Stage with two tiles */
 .mstage { position: absolute; inset: 0; }
-.mstage.split { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 0 8px 8px; }
+/* Both tables: Player 1 on top, Player 2 below (same on both screens). */
+.mstage.split { display: grid; grid-template-rows: 1fr 1fr; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 0 8px 8px; }
+.mstage.split .tile { min-height: 0; }
 .tile { position: relative; background: #07080b; border-radius: 8px; overflow: hidden; border: 2px solid #161a21; min-width: 0; }
 .tile.turn { border-color: rgba(242, 193, 78, 0.55); }
 .mstage.focused .tile.big { position: absolute; inset: 0 8px 8px 8px; }

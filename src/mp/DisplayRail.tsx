@@ -123,8 +123,8 @@ function FocusIcon({ side }: { side: 'left' | 'right' }) {
 function BothIcon() {
   return (
     <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-      <rect x="2.5" y="6" width="8.5" height="12" rx="1.5" {...S} />
-      <rect x="13" y="6" width="8.5" height="12" rx="1.5" {...S} />
+      <rect x="4" y="2.5" width="16" height="8.5" rx="1.5" {...S} />
+      <rect x="4" y="13" width="16" height="8.5" rx="1.5" {...S} />
     </svg>
   );
 }
