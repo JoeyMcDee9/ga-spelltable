@@ -1,0 +1,40 @@
+// npm run app:mp-test [-- --real-camera] [-- --debug]
+// Try multiplayer against yourself on one computer: starts the signaling relay, the Vite dev
+// server and two app windows (Player 1 and Player 2). Each window gets its own settings and a
+// fake camera table with different cards (two windows can't usually share one real webcam).
+// Create a room in one window, join it from the other with the code. Close both to stop.
+//   --real-camera   window 1 uses your real camera (window 2 keeps the fake table)
+//   --debug         remote debugging on ports 9401 / 9402 (used by automated tests)
+import { spawn } from 'node:child_process';
+import electronPath from 'electron';
+import { createServer } from 'vite';
+import { createSignalServer } from '../server/signal.mjs';
+
+const args = process.argv.slice(2);
+const realCamera = args.includes('--real-camera');
+const debug = args.includes('--debug');
+
+const signal = await createSignalServer({ port: Number(process.env.PORT) || 8787 });
+console.log(`Signaling relay: ws://localhost:${signal.port}/ws`);
+const vite = await createServer({ server: { port: 5175, strictPort: false } });
+await vite.listen();
+const url = vite.resolvedUrls.local[0];
+console.log(`Vite dev server: ${url}`);
+
+const tables = ['', '9b5m6rgd6k,0ax9z2kca6,8lbewemhus'];
+const windows = [1, 2].map((n) => {
+  const flags = ['.', '--mp', `--multi=${n}`];
+  if (!(realCamera && n === 1)) flags.push(tables[n - 1] ? `--testtable=${tables[n - 1]}` : '--testtable');
+  if (debug) flags.push(`--remote-debugging-port=${9400 + n}`);
+  return spawn(electronPath, flags, { stdio: 'inherit', env: { ...process.env, VITE_DEV_SERVER_URL: url } });
+});
+
+let open = windows.length;
+for (const w of windows) {
+  w.on('exit', async () => {
+    if (--open > 0) return;
+    await vite.close();
+    await signal.close();
+    process.exit(0);
+  });
+}

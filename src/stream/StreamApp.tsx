@@ -1,15 +1,15 @@
 import { useEffect, useState } from 'react';
 import { useCamera } from '../camera/useCamera';
-import { ChampionPicker, championFromCard } from './ChampionPicker';
-import { LifeCounter } from './LifeCounter';
-import { SettingsPanel } from './SettingsPanel';
-import { Sidebar } from './Sidebar';
-import { useClickScan } from './useClickScan';
-import { useLife, type Side } from './useLife';
-import { useSettings } from './useSettings';
-import { VideoStage } from './VideoStage';
+import { ChampionPicker, championFromCard } from '../app/ChampionPicker';
+import { LifeCounter } from '../app/LifeCounter';
+import { SettingsPanel } from '../app/SettingsPanel';
+import { Sidebar } from '../app/Sidebar';
+import { useClickScan } from '../app/useClickScan';
+import { useLife, type Side } from '../app/useLife';
+import { useSettings } from '../app/useSettings';
+import { VideoStage } from '../app/VideoStage';
 
-export function App() {
+export function StreamApp({ onHome }: { onHome?: () => void }) {
   const [settings, update] = useSettings();
   const camera = useCamera(settings.resolution);
   const { state, scan, show, search, searchChampions, clear, dismissMessage } = useClickScan();
@@ -87,6 +87,7 @@ export function App() {
               resetLife={reset}
               onChooseChampion={chooseChampion}
               onClose={() => setSettingsOpen(false)}
+              onHome={onHome}
             />
           )}
           {choosingFor && state.ready && (

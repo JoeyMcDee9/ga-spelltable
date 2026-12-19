@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useRef, useState, type MouseEvent, type MutableRefObject } from 'react';
 import type { Quad } from '../recog/detect/quad';
 import { containTransform, screenToVideo, videoToScreen, type CoverTransform, type Point } from '../recog/geometry';
 import type { ScanOutline } from './useClickScan';
@@ -11,12 +11,14 @@ interface Props {
   scanning: Point | null;
   /** A click on the video, in video frame pixels. */
   onPick: (video: HTMLVideoElement, point: Point) => void;
+  /** Gets the <video> element (multiplayer answers the opponent's scan requests from it). */
+  videoRef?: MutableRefObject<HTMLVideoElement | null>;
 }
 
 /** The live camera, letterboxed to fit, with click-to-scan and scan feedback drawn over it. */
-export function VideoStage({ stream, mirrored, showOutlines, outline, scanning, onPick }: Props) {
+export function VideoStage({ stream, mirrored, showOutlines, outline, scanning, onPick, videoRef }: Props) {
   const box = useRef<HTMLDivElement>(null);
-  const video = useRef<HTMLVideoElement>(null);
+  const video = useRef<HTMLVideoElement | null>(null);
   const [view, setView] = useState({ w: 0, h: 0 });
   const [frame, setFrame] = useState({ w: 0, h: 0 });
 
@@ -49,7 +51,10 @@ export function VideoStage({ stream, mirrored, showOutlines, outline, scanning, 
   return (
     <div className="stage" ref={box} onClick={onClick}>
       <video
-        ref={video}
+        ref={(el) => {
+          video.current = el;
+          if (videoRef) videoRef.current = el;
+        }}
         className={mirrored ? 'mirrored' : undefined}
         muted
         playsInline

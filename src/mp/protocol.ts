@@ -1,0 +1,134 @@
+/**
+ * Messages the two players' apps send each other over the (encrypted) WebRTC data channel.
+ * Everything from the peer is untrusted: parseMessage() checks shape, types and sizes, and
+ * cards are referred to by id only — the receiver looks them up in its own card index, so a
+ * peer can never make us load an arbitrary URL.
+ */
+import { sanitizeName } from '../profile/profile';
+
+export type Role = 'host' | 'guest';
+export const otherRole = (r: Role): Role => (r === 'host' ? 'guest' : 'host');
+
+/** Bump when messages change incompatibly; shown to players if versions differ. */
+export const PROTOCOL_VERSION = 1;
+export const MAX_CHAT = 500;
+const MAX_RAW = 16 * 1024;
+const MAX_DAMAGE = 999;
+
+export interface PlayerWire {
+  damage: number;
+  life: number;
+  /** Card key of the champion ("<card id>" or "<card id>:back"), or null. */
+  championKey: string | null;
+}
+
+export interface TurnState {
+  player: Role;
+  /** Turn number, from 1. A turn message only applies if its number is higher. */
+  n: number;
+}
+
+export type ScanFailure = 'nocard' | 'unrecognised' | 'busy' | 'nocamera';
+
+export type PeerMessage =
+  | { t: 'hello'; v: number; name: string }
+  /** Host → guest after (re)connecting: the host's copy of the shared game state wins. */
+  | { t: 'sync'; players: Record<Role, PlayerWire>; turn: TurnState | null }
+  | { t: 'player'; who: Role; p: PlayerWire }
+  | { t: 'start'; first: Role }
+  | { t: 'turn'; turn: TurnState }
+  | { t: 'chat'; id: string; text: string }
+  | { t: 'media'; cam: boolean; mic: boolean }
+  /** "What card is at (x, y) on your camera?" x, y are 0..1 of the video frame. */
+  | { t: 'scanReq'; id: number; x: number; y: number }
+  | { t: 'scanRes'; id: number; ok: true; edition: string; confidence: 'strong' | 'possible'; alts: string[]; quad: [number, number][] }
+  | { t: 'scanRes'; id: number; ok: false; reason: ScanFailure }
+  | { t: 'bye' };
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isRole = (v: unknown): v is Role => v === 'host' || v === 'guest';
+const isInt = (v: unknown, min: number, max: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max;
+const isUnit = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1;
+const isId = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9_-]{2,40}$/.test(v);
+export const isCardKey = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9_-]{2,40}(:back)?$/.test(v);
+
+function player(v: unknown): PlayerWire | null {
+  if (!isObj(v) || !isInt(v.damage, 0, MAX_DAMAGE) || !isInt(v.life, 1, 99)) return null;
+  if (v.championKey !== null && !isCardKey(v.championKey)) return null;
+  return { damage: v.damage, life: v.life, championKey: v.championKey as string | null };
+}
+function turn(v: unknown): TurnState | null {
+  return isObj(v) && isRole(v.player) && isInt(v.n, 1, 100000) ? { player: v.player, n: v.n } : null;
+}
+
+/** Parse and check one message from the peer. Anything malformed returns null and is ignored. */
+export function parseMessage(raw: unknown): PeerMessage | null {
+  if (typeof raw !== 'string' || raw.length > MAX_RAW) return null;
+  let m: unknown;
+  try {
+    m = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!isObj(m)) return null;
+  switch (m.t) {
+    case 'hello': {
+      if (!isInt(m.v, 1, 1000) || typeof m.name !== 'string') return null;
+      const name = sanitizeName(m.name);
+      return name ? { t: 'hello', v: m.v, name } : null;
+    }
+    case 'sync': {
+      if (!isObj(m.players)) return null;
+      const host = player(m.players.host);
+      const guest = player(m.players.guest);
+      const t = m.turn === null ? null : turn(m.turn);
+      if (!host || !guest || (m.turn !== null && !t)) return null;
+      return { t: 'sync', players: { host, guest }, turn: t };
+    }
+    case 'player': {
+      const p = player(m.p);
+      return isRole(m.who) && p ? { t: 'player', who: m.who, p } : null;
+    }
+    case 'start':
+      return isRole(m.first) ? { t: 'start', first: m.first } : null;
+    case 'turn': {
+      const t = turn(m.turn);
+      return t ? { t: 'turn', turn: t } : null;
+    }
+    case 'chat': {
+      if (!isId(m.id) || typeof m.text !== 'string') return null;
+      const text = cleanChat(m.text);
+      return text ? { t: 'chat', id: m.id, text } : null;
+    }
+    case 'media':
+      return typeof m.cam === 'boolean' && typeof m.mic === 'boolean' ? { t: 'media', cam: m.cam, mic: m.mic } : null;
+    case 'scanReq':
+      return isInt(m.id, 0, 1e9) && isUnit(m.x) && isUnit(m.y) ? { t: 'scanReq', id: m.id, x: m.x, y: m.y } : null;
+    case 'scanRes': {
+      if (!isInt(m.id, 0, 1e9)) return null;
+      if (m.ok === false) {
+        const reasons: ScanFailure[] = ['nocard', 'unrecognised', 'busy', 'nocamera'];
+        return reasons.includes(m.reason as ScanFailure) ? { t: 'scanRes', id: m.id, ok: false, reason: m.reason as ScanFailure } : null;
+      }
+      if (m.ok !== true || !isId(m.edition) || (m.confidence !== 'strong' && m.confidence !== 'possible')) return null;
+      if (!Array.isArray(m.alts) || m.alts.length > 5 || !m.alts.every(isId)) return null;
+      if (!Array.isArray(m.quad) || m.quad.length !== 4 || !m.quad.every((p) => Array.isArray(p) && p.length === 2 && isUnit(p[0]) && isUnit(p[1]))) return null;
+      return { t: 'scanRes', id: m.id, ok: true, edition: m.edition, confidence: m.confidence, alts: m.alts as string[], quad: m.quad as [number, number][] };
+    }
+    case 'bye':
+      return { t: 'bye' };
+    default:
+      return null;
+  }
+}
+
+/** Chat text: no control characters (newlines kept), trimmed, capped. */
+export function cleanChat(text: string): string {
+  // eslint-disable-next-line no-control-regex
+  return text.replace(/[\u0000-\u0009\u000b-\u001f\u007f‪-‮]/g, '').trim().slice(0, MAX_CHAT);
+}
+
+export function newMessageId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(9));
+  return [...bytes].map((b) => b.toString(36).padStart(2, '0')).join('').slice(0, 16);
+}

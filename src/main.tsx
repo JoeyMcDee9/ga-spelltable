@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { App } from './app/App';
+import { App } from './App';
 import './app/app.css';
 
 // ?layout=1080p: a fixed 1920x1080 page, so an OBS window capture lines up exactly.

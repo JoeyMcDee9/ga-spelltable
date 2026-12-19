@@ -1,3 +1,4 @@
+import type React from 'react';
 import type { CameraState, Resolution } from '../camera/useCamera';
 import type { LifeState, PlayerLife, Side } from './useLife';
 import type { Settings } from './useSettings';
@@ -11,10 +12,16 @@ interface Props {
   resetLife: () => void;
   onChooseChampion: (side: Side) => void;
   onClose: () => void;
+  /** Back to the home screen (mode picker). */
+  onHome?: () => void;
+  /** Multiplayer keeps life in the shared game, so it hides this panel's life section. */
+  lifeSection?: boolean;
+  /** Replaces the keys hint at the bottom. */
+  hint?: React.ReactNode;
 }
 
 /** Off-stream controls (toggle with H). */
-export function SettingsPanel({ settings, update, camera, life, setLife, resetLife, onChooseChampion, onClose }: Props) {
+export function SettingsPanel({ settings, update, camera, life, setLife, resetLife, onChooseChampion, onClose, onHome, lifeSection = true, hint }: Props) {
   return (
     <div className="settings" onClick={(e) => e.stopPropagation()}>
       <div className="settings-head">
@@ -53,6 +60,7 @@ export function SettingsPanel({ settings, update, camera, life, setLife, resetLi
         <input type="checkbox" checked={settings.showOutlines} onChange={(e) => update({ showOutlines: e.target.checked })} />
         Outline scanned cards
       </label>
+      {lifeSection && (
       <div className="settings-section">
         <label className="check">
           <input type="checkbox" checked={settings.showLife} onChange={(e) => update({ showLife: e.target.checked })} />
@@ -97,9 +105,17 @@ export function SettingsPanel({ settings, update, camera, life, setLife, resetLi
           <button type="button" onClick={resetLife}>New game (damage to 0)</button>
         </div>
       </div>
+      )}
+      {hint ?? (
       <p className="hint">
         Keys: <kbd>H</kbd> settings · <kbd>Esc</kbd> clear card · <kbd>Q</kbd>/<kbd>A</kbd> left player ±1 damage · <kbd>P</kbd>/<kbd>L</kbd> right player ±1 (hold <kbd>Shift</kbd> for 5). You can also click a counter (+1) or right-click it (−1). For OBS, capture this window; add <code>?layout=1080p</code> to the address for a fixed 1920×1080 page.
       </p>
+      )}
+      {onHome && (
+        <button type="button" className="settings-home" onClick={onHome}>
+          ← Main menu
+        </button>
+      )}
     </div>
   );
 }

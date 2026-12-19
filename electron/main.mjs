@@ -6,6 +6,9 @@
 // Command-line flags (also work on the packaged exe):
 //   --1080p              fixed 1920x1080 page and window, for OBS Window Capture
 //   --testtable[=ids]    fake camera showing card images, for trying it without a webcam
+//   --stream / --mp      open Stream (Discord) or Multiplayer directly, skipping the home screen
+//   --multi=<n>          allow several windows at once, each with its own settings (n = 1, 2, …),
+//                        to try multiplayer against yourself on one computer
 import { app, BrowserWindow, Menu, net, protocol, session, shell } from 'electron';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -27,11 +30,15 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 function readFlags(argv) {
-  const flags = { fixed1080p: false, testtable: null };
+  const flags = { fixed1080p: false, testtable: null, mode: null, multi: null };
   for (const arg of argv) {
     if (arg === '--1080p' || arg === '--layout=1080p') flags.fixed1080p = true;
     else if (arg === '--testtable') flags.testtable = '';
     else if (arg.startsWith('--testtable=')) flags.testtable = arg.slice('--testtable='.length);
+    else if (arg === '--stream') flags.mode = 'stream';
+    else if (arg === '--mp') flags.mode = 'mp';
+    else if (arg === '--multi') flags.multi = '2';
+    else if (arg.startsWith('--multi=')) flags.multi = arg.slice('--multi='.length).replace(/[^\w-]/g, '') || '2';
   }
   return flags;
 }
@@ -40,6 +47,7 @@ function pageUrl(flags) {
   const url = new URL(DEV_URL ?? `${SCHEME}://${HOST}/index.html`);
   if (flags.fixed1080p) url.searchParams.set('layout', '1080p');
   if (flags.testtable !== null) url.searchParams.set('testtable', flags.testtable);
+  if (flags.mode) url.searchParams.set('mode', flags.mode);
   // URLSearchParams writes "testtable=" for a bare flag; the app treats both the same.
   return url.toString();
 }
@@ -64,7 +72,7 @@ function lockDownSession() {
 
 function createWindow(flags) {
   const win = new BrowserWindow({
-    title: 'Archived Historia',
+    title: flags.multi ? `Archived Historia (${flags.multi})` : 'Archived Historia',
     width: flags.fixed1080p ? 1920 : 1600,
     height: flags.fixed1080p ? 1080 : 900,
     useContentSize: true,
@@ -76,6 +84,8 @@ function createWindow(flags) {
       nodeIntegration: false,
       sandbox: true,
       backgroundThrottling: false,
+      // The opponent's voice should play without waiting for a click.
+      autoplayPolicy: 'no-user-gesture-required',
     },
   });
 
@@ -103,15 +113,20 @@ function createWindow(flags) {
     }
   });
 
+  // Keep our window title (with the --multi number) instead of the page's.
+  win.on('page-title-updated', (e) => e.preventDefault());
   void win.loadURL(pageUrl(flags));
   return win;
 }
 
-// One window only: a second launch focuses the first.
-if (!app.requestSingleInstanceLock()) {
+const flags = readFlags(process.argv);
+// --multi=<n>: its own settings folder, so two windows don't share localStorage.
+if (flags.multi) app.setPath('userData', `${app.getPath('userData')}-${flags.multi}`);
+
+// One window only (a second launch focuses the first), unless --multi.
+if (!flags.multi && !app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  const flags = readFlags(process.argv);
   let win = null;
   app.on('second-instance', () => {
     if (!win) return;

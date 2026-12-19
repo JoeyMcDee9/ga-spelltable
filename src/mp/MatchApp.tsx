@@ -1,0 +1,421 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ChampionPicker, championFromCard } from '../app/ChampionPicker';
+import { LifeCounter } from '../app/LifeCounter';
+import { SettingsPanel } from '../app/SettingsPanel';
+import { Sidebar } from '../app/Sidebar';
+import { useClickScan, type Identified, type ShownCard } from '../app/useClickScan';
+import type { ChampionPick, LifeState, PlayerLife, Side } from '../app/useLife';
+import { useSettings } from '../app/useSettings';
+import { isTestTableRequested } from '../camera/testTable';
+import { useCamera } from '../camera/useCamera';
+import { useMicrophone } from '../camera/useMicrophone';
+import type { Quad } from '../recog/detect/quad';
+import type { Point } from '../recog/geometry';
+import { ChatLog } from './ChatLog';
+import { DisplayRail, type DisplayMode } from './DisplayRail';
+import { nameOf, wire } from './game/gameState';
+import { MatchStage, type TileInfo } from './MatchStage';
+import { MicMenu } from './MicMenu';
+import { otherRole, type Role } from './protocol';
+import { useMatch, type MatchOptions, type MatchStatus } from './useMatch';
+
+interface Props {
+  options: MatchOptions;
+  onLeave: (code: string | null, why?: string | null) => void;
+}
+
+const MODE_KEY = 'archived-historia.mp.display';
+const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+const sideRole = (side: Side): Role => (side === 'left' ? 'host' : 'guest');
+
+/** A two-player match: display menu on the left, both tables in the middle, card + chat on the right. */
+export function MatchApp({ options, onLeave }: Props) {
+  const [settings, update] = useSettings();
+  const testTable = isTestTableRequested();
+  const camera = useCamera(settings.resolution);
+  const mic = useMicrophone(!testTable);
+  const match = useMatch(options);
+  const scan = useClickScan();
+  const { state } = scan;
+
+  const [mode, setModeState] = useState<DisplayMode>(() => (localStorage.getItem(MODE_KEY) as DisplayMode | null) ?? 'both');
+  const setMode = (m: DisplayMode) => {
+    setModeState(m);
+    localStorage.setItem(MODE_KEY, m);
+  };
+  const [camOn, setCamOn] = useState(true);
+  const camOnRef = useRef(camOn);
+  camOnRef.current = camOn;
+  const [volume, setVolume] = useState(1);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [choosingFor, setChoosingFor] = useState<Role | null>(null);
+  const localVideo = useRef<HTMLVideoElement | null>(null);
+  const audio = useRef<HTMLAudioElement>(null);
+
+  const me: Role = match.role ?? (options.joinCode ? 'guest' : 'host');
+  const them = otherRole(me);
+  const game = match.game;
+  const connected = match.status === 'connected';
+  const { setLocalTracks, setMediaState, setScanResponder, requestScan, actions } = match;
+
+  // ---- media out ----
+  const videoTrack = camera.stream?.getVideoTracks()[0] ?? null;
+  useEffect(() => setLocalTracks(videoTrack, mic.track), [videoTrack, mic.track, setLocalTracks]);
+  useEffect(() => {
+    if (videoTrack) videoTrack.enabled = camOn;
+  }, [videoTrack, camOn]);
+  useEffect(() => setMediaState(camOn, !!mic.track && !mic.muted), [camOn, mic.track, mic.muted, connected, setMediaState]);
+
+  // ---- media in (voice) ----
+  useEffect(() => {
+    const a = audio.current;
+    if (!a) return;
+    a.srcObject = match.remoteStream;
+    if (match.remoteStream) void a.play().catch(() => undefined);
+  }, [match.remoteStream]);
+  useEffect(() => {
+    if (audio.current) audio.current.volume = volume;
+  }, [volume]);
+
+  // ---- the opponent clicked a card on our table: identify it from our full-quality camera ----
+  useEffect(() => {
+    setScanResponder(async (x, y) => {
+      const v = localVideo.current;
+      if (!v || !v.videoWidth || !camOnRef.current) return { ok: false, reason: 'nocamera' };
+      const r = await scan.identify(v, { x: x * v.videoWidth, y: y * v.videoHeight });
+      if (!r.ok) return { ok: false, reason: r.reason };
+      return {
+        ok: true,
+        edition: r.card.entry.e,
+        confidence: r.confidence,
+        alts: r.alternatives.map((a) => a.entry.e),
+        quad: r.quad.map((p) => [clamp01(p.x / v.videoWidth), clamp01(p.y / v.videoHeight)] as [number, number]),
+      };
+    });
+    return () => setScanResponder(null);
+  }, [setScanResponder, scan.identify]);
+
+  // ---- we clicked a card on the opponent's table: ask their app, fall back to our copy ----
+  const pickRemote = (video: HTMLVideoElement, point: Point) =>
+    void scan.scan(video, point, 'remote', async (): Promise<Identified | null> => {
+      const w = video.videoWidth;
+      const h = video.videoHeight;
+      const r = await requestScan(point.x / w, point.y / h);
+      if (!r) return null;
+      if (!r.ok) return r.reason === 'nocard' || r.reason === 'unrecognised' ? { ok: false, reason: r.reason } : null;
+      const card = scan.cardByEdition(r.edition);
+      if (!card) return null;
+      return {
+        ok: true,
+        card,
+        confidence: r.confidence,
+        alternatives: r.alts.map(scan.cardByEdition).filter((c): c is ShownCard => !!c),
+        quad: r.quad.map(([x, y]) => ({ x: x * w, y: y * h })) as Quad,
+      };
+    });
+
+  // ---- life & champions ----
+  const championOf = (key: string | null): ChampionPick | null => {
+    if (!key) return null;
+    const card = scan.cardByKey(key);
+    return card ? championFromCard(card) : null;
+  };
+  const playerLife = (role: Role): PlayerLife => {
+    const p = game.players[role];
+    return { name: nameOf(game, role), damage: p.damage, life: p.life, champion: championOf(p.championKey) };
+  };
+  const life: LifeState = { left: playerLife('host'), right: playerLife('guest') };
+  const setChampion = (role: Role, champ: ChampionPick | null) => {
+    const p = game.players[role];
+    actions.setPlayer(role, { ...wire(p), championKey: champ?.key ?? null, life: champ ? champ.life : p.life });
+  };
+
+  // ---- keys ----
+  const toggleMic = useCallback(() => mic.setMuted(!mic.muted), [mic]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) return;
+      const k = e.key.toLowerCase();
+      const n = e.shiftKey ? 5 : 1;
+      if (e.key === '/' || ((e.ctrlKey || e.metaKey) && k === 'f')) {
+        setSearchOpen(true);
+        e.preventDefault();
+        return;
+      }
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (k === 'h') setSettingsOpen((o) => !o);
+      else if (k === '1') setMode('p1');
+      else if (k === '2') setMode('p2');
+      else if (k === '3') setMode('both');
+      else if (k === '4') setMode('turn');
+      else if (k === 'e') actions.endTurn();
+      else if (k === 'm') toggleMic();
+      else if (k === 'q') actions.addDamage('host', n);
+      else if (k === 'a') actions.addDamage('host', -n);
+      else if (k === 'p') actions.addDamage('guest', n);
+      else if (k === 'l') actions.addDamage('guest', -n);
+      else if (e.key === 'Escape') {
+        if (choosingFor) setChoosingFor(null);
+        else if (!document.querySelector('.keyword-pop, .camera-list, .rail-pop')) scan.clear();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [actions, toggleMic, choosingFor, scan.clear]);
+
+  useEffect(() => {
+    if (!state.message) return;
+    const t = setTimeout(scan.dismissMessage, 3500);
+    return () => clearTimeout(t);
+  }, [state.message, scan.dismissMessage]);
+
+  // ---- layout ----
+  const focus: Role | null = mode === 'p1' ? 'host' : mode === 'p2' ? 'guest' : mode === 'turn' ? (game.turn?.player ?? null) : null;
+  const theirName = nameOf(game, them);
+  const tile = (role: Role): TileInfo => {
+    const isLocal = role === me;
+    const target = isLocal ? 'local' : 'remote';
+    const name = nameOf(game, role);
+    return {
+      name,
+      isLocal,
+      stream: isLocal ? camera.stream : match.remoteStream,
+      mirrored: isLocal ? settings.mirrored : false,
+      camOff: isLocal ? !camOn : !match.remoteMedia.cam,
+      micOff: isLocal ? !mic.track || mic.muted : connected && !match.remoteMedia.mic,
+      isTurn: game.turn?.player === role,
+      outline: state.outline?.target === target ? state.outline : null,
+      scanning: state.scanning?.target === target ? state.scanning : null,
+      onPick: isLocal ? (v, p) => void scan.scan(v, p, 'local') : pickRemote,
+      videoRef: isLocal ? localVideo : undefined,
+      placeholder: isLocal
+        ? !camOn
+          ? 'Your camera is off'
+          : camera.status !== 'live'
+            ? (camera.error ?? 'Starting camera…')
+            : null
+        : !connected
+          ? match.status === 'waiting'
+            ? 'Waiting for your opponent to join'
+            : `Waiting for ${theirName}`
+          : !match.remoteMedia.cam
+            ? `${name}'s camera is off`
+            : !match.remoteStream
+              ? 'Connecting video…'
+              : null,
+    };
+  };
+
+  return (
+    <div className="match">
+      <DisplayRail
+        mode={mode}
+        setMode={setMode}
+        p1Name={nameOf(game, 'host')}
+        p2Name={nameOf(game, 'guest')}
+        micMuted={mic.muted}
+        micAvailable={!!mic.track}
+        toggleMic={toggleMic}
+        camOn={camOn}
+        toggleCam={() => setCamOn((c) => !c)}
+        volume={volume}
+        setVolume={setVolume}
+        code={match.code}
+        safety={match.safety}
+        statusText={statusText(match.status, theirName, match.relayLost)}
+        onLeave={() => onLeave(match.code)}
+      />
+      <main className="match-main">
+        {settings.showLife && (
+          <LifeCounter life={life} add={(side, n) => actions.addDamage(sideRole(side), n)} greenSide="left" onChooseChampion={(side) => setChoosingFor(sideRole(side))} />
+        )}
+        <TurnBar me={me} connected={connected} turn={game.turn} nameOf={(r) => nameOf(game, r)} onStart={actions.start} onEndTurn={actions.endTurn} />
+        <div className="match-stage-area">
+          <MatchStage focus={focus} host={tile('host')} guest={tile('guest')} showOutlines={settings.showOutlines} onFocus={(r) => setMode(r === 'host' ? 'p1' : 'p2')} />
+          <StatusBanner status={match.status} error={match.error} code={match.code} theirName={theirName} onBack={() => onLeave(match.code, match.error)} />
+          {state.message && <div className="toast">{state.message}</div>}
+          {settingsOpen && (
+            <SettingsPanel
+              settings={settings}
+              update={update}
+              camera={camera}
+              life={life}
+              setLife={() => undefined}
+              resetLife={() => undefined}
+              onChooseChampion={(side) => setChoosingFor(sideRole(side))}
+              onClose={() => setSettingsOpen(false)}
+              lifeSection={false}
+              hint={
+                <p className="hint">
+                  Keys: <kbd>1</kbd>–<kbd>4</kbd> view · <kbd>E</kbd> end turn · <kbd>M</kbd> mute · <kbd>Q</kbd>/<kbd>A</kbd> P1 ±1 damage · <kbd>P</kbd>/<kbd>L</kbd> P2 ±1 (
+                  <kbd>Shift</kbd> for 5) · <kbd>/</kbd> search · <kbd>H</kbd> settings. Click a player's name in the life band to pick their champion.
+                </p>
+              }
+            />
+          )}
+          {choosingFor && state.ready && (
+            <ChampionPicker
+              player={life[choosingFor === 'host' ? 'left' : 'right']}
+              searchChampions={scan.searchChampions}
+              onPick={(champ) => {
+                setChampion(choosingFor, champ);
+                setChoosingFor(null);
+              }}
+              onClose={() => setChoosingFor(null)}
+            />
+          )}
+        </div>
+      </main>
+      <Sidebar
+        current={state.current}
+        confidence={state.confidence}
+        alternatives={state.alternatives}
+        history={state.history}
+        ready={state.ready}
+        loadError={state.loadError}
+        onShow={scan.show}
+        search={scan.search}
+        searchOpen={searchOpen}
+        setSearchOpen={setSearchOpen}
+        camera={camera}
+        onOpenSettings={() => setSettingsOpen((o) => !o)}
+        life={life}
+        onSetChampion={(side, card) => setChampion(sideRole(side), championFromCard(card))}
+        extraTools={mic.track || mic.error ? <MicMenu mic={mic} /> : null}
+        footer={<ChatLog game={game} me={match.role} connected={connected} onSend={actions.chat} />}
+      />
+      <audio ref={audio} autoPlay />
+    </div>
+  );
+}
+
+function statusText(s: MatchStatus, them: string, relayLost: boolean): string {
+  const base: Record<MatchStatus, string> = {
+    connecting: 'Reaching the matchmaking server…',
+    waiting: 'Waiting for your opponent to join.',
+    linking: `Connecting to ${them}…`,
+    connected: `Connected to ${them}. Encrypted end to end.`,
+    reconnecting: 'Connection lost. Reconnecting…',
+    'peer-left': `${them} left the room.`,
+    error: 'Not connected.',
+  };
+  return base[s] + (relayLost && s === 'connected' ? ' (Matchmaking server unreachable; the call continues.)' : '');
+}
+
+function TurnBar({
+  me,
+  connected,
+  turn,
+  nameOf: name,
+  onStart,
+  onEndTurn,
+}: {
+  me: Role;
+  connected: boolean;
+  turn: { player: Role; n: number } | null;
+  nameOf: (r: Role) => string;
+  onStart: (first: Role) => void;
+  onEndTurn: () => void;
+}) {
+  const [confirmNew, setConfirmNew] = useState(false);
+  useEffect(() => {
+    if (!confirmNew) return;
+    const t = setTimeout(() => setConfirmNew(false), 3000);
+    return () => clearTimeout(t);
+  }, [confirmNew]);
+  const them = otherRole(me);
+
+  if (!turn) {
+    return (
+      <div className="turn-bar">
+        {me === 'host' ? (
+          <>
+            <span className="turn-label">Start the game:</span>
+            <button type="button" disabled={!connected} onClick={() => onStart(me)}>
+              I go first
+            </button>
+            <button type="button" disabled={!connected} onClick={() => onStart(them)}>
+              {name(them)} goes first
+            </button>
+            <button type="button" disabled={!connected} onClick={() => onStart(Math.random() < 0.5 ? 'host' : 'guest')}>
+              Random
+            </button>
+          </>
+        ) : (
+          <span className="turn-label">{connected ? `Waiting for ${name('host')} to start the game.` : 'Not connected yet.'}</span>
+        )}
+      </div>
+    );
+  }
+  const mine = turn.player === me;
+  return (
+    <div className={`turn-bar${mine ? ' mine' : ''}`}>
+      <span className="turn-number">Turn {turn.n}</span>
+      <strong className="turn-who">{mine ? 'Your turn' : `${name(turn.player)}'s turn`}</strong>
+      {mine && (
+        <button type="button" className="end-turn" onClick={onEndTurn} disabled={!connected}>
+          End turn <kbd>E</kbd>
+        </button>
+      )}
+      {me === 'host' && (
+        <button
+          type="button"
+          className="new-game"
+          disabled={!connected}
+          onClick={() => {
+            if (confirmNew) {
+              setConfirmNew(false);
+              onStart(Math.random() < 0.5 ? 'host' : 'guest');
+            } else setConfirmNew(true);
+          }}
+          title="Reset damage and pick who goes first at random"
+        >
+          {confirmNew ? 'Click again to restart' : 'New game'}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function StatusBanner({ status, error, code, theirName, onBack }: { status: MatchStatus; error: string | null; code: string | null; theirName: string; onBack: () => void }) {
+  const [copied, setCopied] = useState(false);
+  if (status === 'connected') return null;
+  const copy = () =>
+    code &&
+    void navigator.clipboard?.writeText(code).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    });
+  return (
+    <div className={`status-banner ${status}`} role="status">
+      {status === 'connecting' && <div>Reaching the matchmaking server…</div>}
+      {status === 'waiting' && (
+        <>
+          <div>Room created. Send this code to your opponent:</div>
+          <div className="banner-code">{code}</div>
+          <button type="button" onClick={copy}>
+            {copied ? 'Copied' : 'Copy code'}
+          </button>
+          <small>Waiting for them to join…</small>
+        </>
+      )}
+      {status === 'linking' && <div>Connecting to {theirName}…</div>}
+      {status === 'reconnecting' && <div>Connection lost. Reconnecting…</div>}
+      {status === 'peer-left' && (
+        <>
+          <div>{theirName} left. They can rejoin with the same code:</div>
+          <div className="banner-code">{code}</div>
+        </>
+      )}
+      {status === 'error' && (
+        <>
+          <div>{error}</div>
+          <button type="button" onClick={onBack}>
+            Back to the lobby
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
