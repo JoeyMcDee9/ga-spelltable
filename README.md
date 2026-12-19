@@ -41,21 +41,25 @@ Notes:
 | Click a card | identify it and show it in the sidebar |
 | Click a highlighted keyword | show its definition |
 | **Search cards** button, `/` or `Ctrl+F` | look a card up by name when a scan can't identify it; type, then click a result or use `↑`/`↓` and `Enter` (`Esc` closes) |
-| `H` | settings: camera, resolution, mirror, outline, sidebar side |
+| Camera button (sidebar, top) | choose the camera; the choice is remembered |
+| `H` or the gear button | settings: camera, resolution, mirror, outline, sidebar side, players |
 | `Esc` | close the keyword popup, or clear the shown card |
 | `Q` / `A` | left player: +1 / −1 damage (`Shift` for 5) |
 | `P` / `L` | right player: +1 / −1 damage (`Shift` for 5) |
 | Click / right-click a damage number | +1 / −1 damage |
 
-### Life counter
-A gold-edged band across the top of the table view counts each player's **damage up from 0**. Under the counts, each player's bar grows from the centre out toward their edge of the screen, and it reaches the edge when their damage equals their champion's life. There is one notch per point of life. In settings (`H`) you can set names and life totals, swap which side is green and which is red, start a new game, or hide the band. The counts are saved, so reloading the page mid-stream doesn't lose them.
-
 If a match isn't certain, a **"Not it? Did you mean…"** row lets you pick the right card with one click. The strip at the bottom of the sidebar reopens the last 8 cards.
 
+### Life counter
+A gold-edged band across the top of the table view counts each player's **damage up from 0**. Under the counts, each player's bar grows from the centre out toward their edge of the screen, and it reaches the edge when their damage equals their champion's life. There is one notch per point of life. **Each player's life total comes from their champion.** Click a player's name in the band (or use settings) to pick a champion from the list, or scan a champion card and press **Set as champion for Player 1 / Player 2** under it. The life value is the champion's from the GA API card data, and the band shows the champion's name and level. Damage is kept when you switch champion, so levelling up mid-game just raises the total. In settings (`H`) you can set names, override a life total by hand, swap which side is green and which is red, start a new game, or hide the band. The counts are saved, so reloading the page mid-stream doesn't lose them.
+
+### Camera
+The camera button at the top of the sidebar lists your cameras. With no camera chosen, the app takes the first *real* camera and skips virtual ones such as OBS Virtual Camera (that one shows OBS's own output, so the stream would feed back into itself). Plugging a webcam in while the app is on a virtual camera, or none, switches to it automatically. You can still pick a virtual camera by hand.
+
 ## Streaming with OBS
-1. Open the app in its own window with no browser bars:
-   `chrome --app=http://localhost:5173/?layout=1080p`
-   `?layout=1080p` fixes the page at 1920×1080.
+1. Open the app in its own window with no browser bars: the desktop app started with `--1080p` (e.g. `npm run app:dev -- --1080p`), or
+   `chrome --app=http://localhost:5173/?layout=1080p`.
+   Both fix the page at 1920×1080.
 2. In OBS, add a **Window Capture** source for that window. Don't use a Browser Source: an OBS Browser Source can't easily use the webcam, and you can't click inside it without the "Interact" dialog.
 3. Stream through OBS's virtual camera, or share the OBS window, in Discord.
 

@@ -7,10 +7,13 @@ interface Props {
   search: (query: string) => ShownCard[];
   onPick: (card: ShownCard) => void;
   onClose: () => void;
+  placeholder?: string;
+  /** Shown while nothing is typed and there are no results. */
+  hint?: string;
 }
 
 /** Look a card up by name: type, then click a result or use ↑/↓ and Enter. Esc closes. */
-export function CardSearch({ search, onPick, onClose }: Props) {
+export function CardSearch({ search, onPick, onClose, placeholder = 'Card name…', hint = "Type part of a card's name. ↑/↓ and Enter to pick." }: Props) {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState(0);
   const results = useMemo(() => search(query), [search, query]);
@@ -42,8 +45,8 @@ export function CardSearch({ search, onPick, onClose }: Props) {
         <input
           autoFocus
           type="search"
-          placeholder="Card name…"
-          aria-label="Search cards by name"
+          placeholder={placeholder}
+          aria-label={placeholder.replace(/…$/, '')}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={onKeyDown}
@@ -52,8 +55,8 @@ export function CardSearch({ search, onPick, onClose }: Props) {
           ×
         </button>
       </div>
-      {query.trim() === '' ? (
-        <div className="search-hint">Type part of a card's name. ↑/↓ and Enter to pick.</div>
+      {results.length === 0 && query.trim() === '' ? (
+        <div className="search-hint">{hint}</div>
       ) : results.length === 0 ? (
         <div className="search-hint">No cards match “{query.trim()}”.</div>
       ) : (
@@ -83,7 +86,8 @@ export function CardSearch({ search, onPick, onClose }: Props) {
 function typeLine(card: ShownCard): string {
   const m = card.meta;
   if (!m) return card.entry.side === 'back' ? 'Back face' : '';
-  const parts = [m.el.filter((e) => e !== 'NORM').map(titleCase).join(' '), m.cl.map(titleCase).join(' '), m.ty.map(titleCase).join(' ')];
+  const champion = m.ty.includes('CHAMPION') ? [m.lv !== null ? `Lv ${m.lv}` : '', m.li !== null ? `${m.li} life` : ''] : [];
+  const parts = [m.el.filter((e) => e !== 'NORM').map(titleCase).join(' '), m.cl.map(titleCase).join(' '), m.ty.map(titleCase).join(' '), ...champion];
   return parts.filter(Boolean).join(' · ') + (card.entry.side === 'back' ? ' (back face)' : '');
 }
 

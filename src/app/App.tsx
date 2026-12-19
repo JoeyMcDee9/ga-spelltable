@@ -1,20 +1,26 @@
 import { useEffect, useState } from 'react';
 import { useCamera } from '../camera/useCamera';
+import { ChampionPicker, championFromCard } from './ChampionPicker';
 import { LifeCounter } from './LifeCounter';
 import { SettingsPanel } from './SettingsPanel';
 import { Sidebar } from './Sidebar';
 import { useClickScan } from './useClickScan';
-import { useLife } from './useLife';
+import { useLife, type Side } from './useLife';
 import { useSettings } from './useSettings';
 import { VideoStage } from './VideoStage';
 
 export function App() {
   const [settings, update] = useSettings();
   const camera = useCamera(settings.resolution);
-  const { state, scan, show, search, clear, dismissMessage } = useClickScan();
-  const { life, add, set, reset } = useLife();
+  const { state, scan, show, search, searchChampions, clear, dismissMessage } = useClickScan();
+  const { life, add, set, setChampion, reset } = useLife();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [choosingFor, setChoosingFor] = useState<Side | null>(null);
+  const chooseChampion = (side: Side) => {
+    setSettingsOpen(false);
+    setChoosingFor(side);
+  };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -32,11 +38,15 @@ export function App() {
       else if (k === 'a') add('left', -n);
       else if (k === 'p') add('right', n);
       else if (k === 'l') add('right', -n);
-      else if (e.key === 'Escape' && !document.querySelector('.keyword-pop')) clear();
+      else if (e.key === 'Escape') {
+        // Esc closes an open popup first; only then does it clear the shown card.
+        if (choosingFor) setChoosingFor(null);
+        else if (!document.querySelector('.keyword-pop, .camera-list')) clear();
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [clear, add]);
+  }, [clear, add, choosingFor]);
 
   // Messages ("Couldn't find a card there") fade on their own.
   useEffect(() => {
@@ -48,7 +58,7 @@ export function App() {
   return (
     <div className={`app sidebar-${settings.sidebarSide}`}>
       <main className="stage-wrap">
-        {settings.showLife && <LifeCounter life={life} add={add} greenSide={settings.greenSide} />}
+        {settings.showLife && <LifeCounter life={life} add={add} greenSide={settings.greenSide} onChooseChampion={chooseChampion} />}
         <div className="stage-area">
           <VideoStage
             stream={camera.stream}
@@ -68,7 +78,27 @@ export function App() {
           )}
           {state.message && <div className="toast">{state.message}</div>}
           {settingsOpen && (
-            <SettingsPanel settings={settings} update={update} camera={camera} life={life} setLife={set} resetLife={reset} onClose={() => setSettingsOpen(false)} />
+            <SettingsPanel
+              settings={settings}
+              update={update}
+              camera={camera}
+              life={life}
+              setLife={set}
+              resetLife={reset}
+              onChooseChampion={chooseChampion}
+              onClose={() => setSettingsOpen(false)}
+            />
+          )}
+          {choosingFor && state.ready && (
+            <ChampionPicker
+              player={life[choosingFor]}
+              searchChampions={searchChampions}
+              onPick={(champ) => {
+                setChampion(choosingFor, champ);
+                setChoosingFor(null);
+              }}
+              onClose={() => setChoosingFor(null)}
+            />
           )}
         </div>
       </main>
@@ -83,6 +113,10 @@ export function App() {
         search={search}
         searchOpen={searchOpen}
         setSearchOpen={setSearchOpen}
+        camera={camera}
+        onOpenSettings={() => setSettingsOpen((o) => !o)}
+        life={life}
+        onSetChampion={(side, card) => setChampion(side, championFromCard(card))}
       />
     </div>
   );

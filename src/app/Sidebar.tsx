@@ -1,7 +1,11 @@
+import type { CameraState } from '../camera/useCamera';
 import { titleCase } from '../data/cardMeta';
 import { IMAGE_HOST } from '../recog/match/loadMatcher';
 import type { Confidence } from '../recog/match/types';
+import { CameraMenu, GearIcon } from './CameraMenu';
 import { CardSearch, SearchIcon } from './CardSearch';
+import { championFromCard } from './ChampionPicker';
+import type { LifeState, Side } from './useLife';
 import { RulesText } from './RulesText';
 import type { ShownCard } from './useClickScan';
 
@@ -16,11 +20,16 @@ interface Props {
   search: (query: string) => ShownCard[];
   searchOpen: boolean;
   setSearchOpen: (open: boolean) => void;
+  camera: CameraState;
+  onOpenSettings: () => void;
+  life: LifeState;
+  onSetChampion: (side: Side, card: ShownCard) => void;
 }
 
 const imageOf = (c: ShownCard) => IMAGE_HOST + c.entry.img;
 
-export function Sidebar({ current, confidence, alternatives, history, ready, loadError, onShow, search, searchOpen, setSearchOpen }: Props) {
+export function Sidebar(props: Props) {
+  const { current, confidence, alternatives, history, ready, loadError, onShow, search, searchOpen, setSearchOpen } = props;
   // A pick replaces an unsure scan result in the history, like a "Did you mean" pick.
   const pick = (card: ShownCard) => {
     onShow(card, confidence === 'possible');
@@ -28,12 +37,18 @@ export function Sidebar({ current, confidence, alternatives, history, ready, loa
   };
   return (
     <aside className="sidebar">
-      {ready && !searchOpen && (
-        <button type="button" className="search-open" onClick={() => setSearchOpen(true)} title="Look up a card by name (/)">
-          <SearchIcon />
-          Search cards
-          <kbd>/</kbd>
-        </button>
+      {!searchOpen && (
+        <div className="sidebar-tools">
+          <button type="button" className="search-open" onClick={() => setSearchOpen(true)} disabled={!ready} title="Look up a card by name (/)">
+            <SearchIcon />
+            Search cards
+            <kbd>/</kbd>
+          </button>
+          <CameraMenu camera={props.camera} />
+          <button type="button" className="tool-btn" onClick={props.onOpenSettings} title="Settings (H)">
+            <GearIcon />
+          </button>
+        </div>
       )}
       <div className="sidebar-main">
         {ready && searchOpen ? (
@@ -43,7 +58,7 @@ export function Sidebar({ current, confidence, alternatives, history, ready, loa
         ) : !ready ? (
           <div className="empty">Loading card recognition…</div>
         ) : current ? (
-          <CardView card={current} />
+          <CardView card={current} life={props.life} onSetChampion={props.onSetChampion} />
         ) : (
           <div className="empty">Click a card on the table to see it here, or search for it by name.</div>
         )}
@@ -74,8 +89,9 @@ export function Sidebar({ current, confidence, alternatives, history, ready, loa
   );
 }
 
-function CardView({ card }: { card: ShownCard }) {
+function CardView({ card, life, onSetChampion }: { card: ShownCard; life: LifeState; onSetChampion: (side: Side, card: ShownCard) => void }) {
   const m = card.meta;
+  const champion = championFromCard(card);
   const typeLine = m ? [m.ty.map(titleCase).join(' '), m.st.length ? `— ${m.st.map(titleCase).join(' ')}` : ''].join(' ').trim() : '';
   const stats: [string, number | null][] = m
     ? [
@@ -119,6 +135,20 @@ function CardView({ card }: { card: ShownCard }) {
             </div>
           )}
           {m.tx && <RulesText text={m.tx} />}
+          {champion && (
+            <div className="set-champion">
+              <span className="label">Set as champion for</span>
+              {(['left', 'right'] as const).map((side) => {
+                const on = life[side].champion?.key === champion.key;
+                return (
+                  <button key={side} type="button" className={on ? 'on' : undefined} disabled={on} onClick={() => onSetChampion(side, card)}>
+                    {on ? '✓ ' : ''}
+                    {life[side].name}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </>
       )}
     </div>

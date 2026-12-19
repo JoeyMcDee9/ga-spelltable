@@ -9,11 +9,12 @@ interface Props {
   life: LifeState;
   setLife: (side: Side, patch: Partial<PlayerLife>) => void;
   resetLife: () => void;
+  onChooseChampion: (side: Side) => void;
   onClose: () => void;
 }
 
 /** Off-stream controls (toggle with H). */
-export function SettingsPanel({ settings, update, camera, life, setLife, resetLife, onClose }: Props) {
+export function SettingsPanel({ settings, update, camera, life, setLife, resetLife, onChooseChampion, onClose }: Props) {
   return (
     <div className="settings" onClick={(e) => e.stopPropagation()}>
       <div className="settings-head">
@@ -58,7 +59,8 @@ export function SettingsPanel({ settings, update, camera, life, setLife, resetLi
           Life counter
         </label>
         {(['left', 'right'] as const).map((side) => (
-          <div key={side} className="life-setting">
+          <div key={side} className="life-player-setting">
+          <div className="life-setting">
             <input
               aria-label={`${side} player name`}
               value={life[side].name}
@@ -77,7 +79,19 @@ export function SettingsPanel({ settings, update, camera, life, setLife, resetLi
             </label>
             <span className={`swatch ${settings.greenSide === side ? 'green' : 'red'}`} />
           </div>
+          <button type="button" className="champion-btn" onClick={() => onChooseChampion(side)}>
+            {life[side].champion ? (
+              <>
+                Champion: <strong>{life[side].champion.name}</strong>
+                {life[side].champion.life !== life[side].life && <span className="muted"> (life changed by hand)</span>}
+              </>
+            ) : (
+              'Choose champion…'
+            )}
+          </button>
+          </div>
         ))}
+        <p className="hint">The champion sets the life total. You can still change the number by hand.</p>
         <div className="settings-buttons">
           <button type="button" onClick={() => update({ greenSide: settings.greenSide === 'left' ? 'right' : 'left' })}>Swap colours</button>
           <button type="button" onClick={resetLife}>New game (damage to 0)</button>

@@ -14,9 +14,25 @@ export interface CameraState {
   devices: MediaDeviceInfo[];
   activeDeviceId: string | null;
   start: (deviceId?: string) => Promise<void>;
+  /** Re-read the list of cameras (e.g. after plugging one in). */
+  refreshDevices: () => Promise<void>;
 }
 
 const DEVICE_KEY = 'archived-historia.camera.device';
+
+/**
+ * Virtual cameras (OBS Virtual Camera and the like) are never picked on their own: OBS's one
+ * shows OBS's own output, which would feed the stream back into itself. They can still be
+ * chosen by hand.
+ */
+export function isVirtualCamera(label: string): boolean {
+  return /virtual|\bobs\b|snap camera|xsplit|manycam|nvidia broadcast/i.test(label);
+}
+
+/** The first real (non-virtual) camera, if the browser shows device labels yet. */
+function firstRealCamera(devices: MediaDeviceInfo[]): MediaDeviceInfo | undefined {
+  return devices.find((d) => d.kind === 'videoinput' && d.label && !isVirtualCamera(d.label));
+}
 
 function stopStream(s: MediaStream | null) {
   s?.getTracks().forEach((t) => t.stop());
@@ -54,12 +70,17 @@ export function useCamera(resolution: Resolution): CameraState {
   const streamRef = useRef<MediaStream | null>(null);
   const requestId = useRef(0);
   const preferred = useRef<string | undefined>(localStorage.getItem(DEVICE_KEY) ?? undefined);
+  const activeRef = useRef<string | null>(null);
 
-  const refreshDevices = useCallback(async () => {
-    if (!navigator.mediaDevices?.enumerateDevices) return;
-    const all = await navigator.mediaDevices.enumerateDevices();
-    setDevices(all.filter((d) => d.kind === 'videoinput'));
+  const listDevices = useCallback(async (): Promise<MediaDeviceInfo[]> => {
+    if (!navigator.mediaDevices?.enumerateDevices) return [];
+    const list = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
+    setDevices(list);
+    return list;
   }, []);
+  const refreshDevices = useCallback(async () => {
+    await listDevices();
+  }, [listDevices]);
 
   const start = useCallback(
     async (deviceId?: string) => {
@@ -88,9 +109,12 @@ export function useCamera(resolution: Resolution): CameraState {
       setError(null);
 
       const size: MediaTrackConstraints = { width: { ideal: Math.round((resolution * 16) / 9) }, height: { ideal: resolution }, frameRate: { ideal: 30 } };
+      // The chosen camera first; else (or if it's unplugged) the first real camera.
       const want = preferred.current;
+      const real = firstRealCamera(await listDevices().catch(() => []))?.deviceId;
+      const ids = [...new Set([want, real].filter((d): d is string => !!d))];
       const attempts: MediaStreamConstraints[] = [
-        ...(want ? [{ audio: false, video: { ...size, deviceId: { exact: want } } }] : []),
+        ...ids.map((d) => ({ audio: false, video: { ...size, deviceId: { exact: d } } })),
         { audio: false, video: size },
         { audio: false, video: true },
       ];
@@ -105,8 +129,9 @@ export function useCamera(resolution: Resolution): CameraState {
           streamRef.current = s;
           setStream(s);
           setStatus('live');
-          setActiveDeviceId(s.getVideoTracks()[0]?.getSettings().deviceId ?? null);
-          void refreshDevices();
+          activeRef.current = s.getVideoTracks()[0]?.getSettings().deviceId ?? null;
+          setActiveDeviceId(activeRef.current);
+          void listDevices();
           return;
         } catch (err) {
           lastErr = err;
@@ -118,7 +143,7 @@ export function useCamera(resolution: Resolution): CameraState {
       setStatus(st);
       setError(message);
     },
-    [refreshDevices, resolution],
+    [listDevices, resolution],
   );
 
   useEffect(() => {
@@ -130,12 +155,21 @@ export function useCamera(resolution: Resolution): CameraState {
     };
   }, [start]);
 
+  // A camera was plugged in or out. Switch to it if it's the chosen one, or if it's real and
+  // the app is on a virtual camera (or none) without the user having picked that.
   useEffect(() => {
     const md = navigator.mediaDevices;
-    if (!md?.addEventListener) return;
-    md.addEventListener('devicechange', refreshDevices);
-    return () => md.removeEventListener('devicechange', refreshDevices);
-  }, [refreshDevices]);
+    if (!md?.addEventListener || isTestTableRequested()) return;
+    const onChange = async () => {
+      const list = await listDevices();
+      const active = list.find((d) => d.deviceId === activeRef.current);
+      const want = preferred.current;
+      if (want && want !== activeRef.current && list.some((d) => d.deviceId === want)) void start();
+      else if (!want && firstRealCamera(list) && (!active || isVirtualCamera(active.label))) void start();
+    };
+    md.addEventListener('devicechange', onChange);
+    return () => md.removeEventListener('devicechange', onChange);
+  }, [listDevices, start]);
 
-  return { status, stream, error, devices, activeDeviceId, start };
+  return { status, stream, error, devices, activeDeviceId, start, refreshDevices };
 }

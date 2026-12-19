@@ -56,6 +56,7 @@ export function useClickScan() {
   const matcher = useRef<Matcher | null>(null);
   const meta = useRef<CardMetaFile | null>(null);
   const searchItems = useRef<SearchItem[]>([]);
+  const championItems = useRef<SearchItem[]>([]);
   const busy = useRef(false);
   const outlineId = useRef(0);
 
@@ -65,6 +66,9 @@ export function useClickScan() {
         matcher.current = m;
         meta.current = md;
         searchItems.current = buildCardSearch(index.entries);
+        championItems.current = searchItems.current
+          .filter((i) => md.cards[i.key]?.ty.includes('CHAMPION'))
+          .sort((a, b) => a.norm.localeCompare(b.norm));
         setState((s) => ({ ...s, ready: true }));
       })
       .catch((err: Error) => setState((s) => ({ ...s, loadError: err.message })));
@@ -73,7 +77,13 @@ export function useClickScan() {
   const toShown = (entry: IndexEntry): ShownCard => ({ key: keyOf(entry), entry, meta: meta.current?.cards[keyOf(entry)] ?? null });
 
   /** Cards whose name matches `query` (for looking a card up when a scan can't find it). */
-  const search = useCallback((query: string, limit?: number): ShownCard[] => searchCards(searchItems.current, query, limit).map((i) => toShown(i.entry)), []);
+  const search = useCallback((query: string): ShownCard[] => searchCards(searchItems.current, query).map((i) => toShown(i.entry)), []);
+  /** Champions whose name matches `query`; an empty query lists them all, A–Z. */
+  const searchChampions = useCallback(
+    (query: string): ShownCard[] =>
+      (query.trim() ? searchCards(championItems.current, query, 50) : championItems.current).map((i) => toShown(i.entry)),
+    [],
+  );
   const fromCandidate = (c: CardCandidate) => toShown(c.editions[0].entry);
 
   /**
@@ -135,5 +145,5 @@ export function useClickScan() {
   const dismissMessage = useCallback(() => setState((s) => ({ ...s, message: null })), []);
   const clear = useCallback(() => setState((s) => ({ ...s, current: null, alternatives: [], outline: null, confidence: null })), []);
 
-  return { state, scan, show, search, clear, dismissMessage };
+  return { state, scan, show, search, searchChampions, clear, dismissMessage };
 }

@@ -6,6 +6,7 @@ interface Props {
   add: (side: Side, n: number) => void;
   /** Which side's bar is green (the other is red). */
   greenSide: Side;
+  onChooseChampion: (side: Side) => void;
 }
 
 /**
@@ -13,15 +14,15 @@ interface Props {
  * Each counts up from zero; under them, each player's bar grows from the centre out toward
  * their edge of the screen, reaching it when the damage reaches their champion's life.
  */
-export function LifeCounter({ life, add, greenSide }: Props) {
+export function LifeCounter({ life, add, greenSide, onChooseChampion }: Props) {
   const frac = (p: PlayerLife) => Math.min(1, p.damage / Math.max(1, p.life));
   const colour = (side: Side) => (side === greenSide ? 'green' : 'red');
   return (
     <div className="life-frame">
       <div className="life-row">
-        <PlayerPanel side="left" p={life.left} add={add} colour={colour('left')} />
+        <PlayerPanel side="left" p={life.left} add={add} colour={colour('left')} onChoose={onChooseChampion} />
         <div className="life-vs">vs</div>
-        <PlayerPanel side="right" p={life.right} add={add} colour={colour('right')} />
+        <PlayerPanel side="right" p={life.right} add={add} colour={colour('right')} onChoose={onChooseChampion} />
       </div>
       <div className="life-track">
         {(['left', 'right'] as const).map((side) => {
@@ -39,12 +40,30 @@ export function LifeCounter({ life, add, greenSide }: Props) {
   );
 }
 
-function PlayerPanel({ side, p, add, colour }: { side: Side; p: PlayerLife; add: (side: Side, n: number) => void; colour: string }) {
+interface PanelProps {
+  side: Side;
+  p: PlayerLife;
+  add: (side: Side, n: number) => void;
+  colour: string;
+  onChoose: (side: Side) => void;
+}
+
+function PlayerPanel({ side, p, add, colour, onChoose }: PanelProps) {
   // Click the number for +1 damage, right-click for -1; shift for 5 at a time.
   const step = (e: MouseEvent) => (e.shiftKey ? 5 : 1);
   return (
     <div className={`life-player ${side} ${colour}`}>
-      <div className="life-name">{p.name}</div>
+      <button type="button" className="life-who" onClick={() => onChoose(side)} title="Choose champion (sets the life total)">
+        <span className="life-name">{p.name}</span>
+        {p.champion ? (
+          <span className="life-champion">
+            {p.champion.name}
+            {p.champion.level !== null && <span className="life-level"> · Lv {p.champion.level}</span>}
+          </span>
+        ) : (
+          <span className="life-champion unset">Choose champion</span>
+        )}
+      </button>
       <div className="life-controls">
         <button type="button" className="life-btn" onClick={(e) => add(side, -step(e))} aria-label={`${p.name}: remove damage`}>
           −
