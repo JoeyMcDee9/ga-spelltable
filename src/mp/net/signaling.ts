@@ -86,11 +86,18 @@ export class SignalingClient {
         }
         case 'error':
           // A host whose room vanished while reconnecting makes it again.
-          if (msg.reason === 'no-room' && this.everJoined && this.role === 'host') {
+          if (msg.reason === 'no-room' && this.everJoined) {
             ws.onclose = null;
             ws.close();
-            this.createNext = true;
-            this.connect();
+            if (this.role === 'host') {
+              // Our room vanished while we were away (e.g. the server restarted): make it again.
+              this.createNext = true;
+              this.connect();
+            } else {
+              // The host hasn't made it again yet: keep trying.
+              this.h.onRelayLost?.();
+              this.retryTimer = setTimeout(() => this.connect(), Math.min(15000, 1000 * 2 ** this.retries++));
+            }
             return;
           }
           this.closed = true;

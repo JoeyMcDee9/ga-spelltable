@@ -7,6 +7,7 @@
 //   --1080p              fixed 1920x1080 page and window, for OBS Window Capture
 //   --testtable[=ids]    fake camera showing card images, for trying it without a webcam
 //   --stream / --mp      open Stream (Discord) or Multiplayer directly, skipping the home screen
+//   --fake-mic           a built-in test microphone (a beep) instead of a real one (tests)
 //   --multi=<n>          allow several windows at once, each with its own settings (n = 1, 2, …),
 //                        to try multiplayer against yourself on one computer
 import { app, BrowserWindow, Menu, net, protocol, session, shell } from 'electron';
@@ -30,13 +31,14 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 function readFlags(argv) {
-  const flags = { fixed1080p: false, testtable: null, mode: null, multi: null };
+  const flags = { fixed1080p: false, testtable: null, mode: null, multi: null, fakeMic: false };
   for (const arg of argv) {
     if (arg === '--1080p' || arg === '--layout=1080p') flags.fixed1080p = true;
     else if (arg === '--testtable') flags.testtable = '';
     else if (arg.startsWith('--testtable=')) flags.testtable = arg.slice('--testtable='.length);
     else if (arg === '--stream') flags.mode = 'stream';
     else if (arg === '--mp') flags.mode = 'mp';
+    else if (arg === '--fake-mic') flags.fakeMic = true;
     else if (arg === '--multi') flags.multi = '2';
     else if (arg.startsWith('--multi=')) flags.multi = arg.slice('--multi='.length).replace(/[^\w-]/g, '') || '2';
   }
@@ -48,6 +50,7 @@ function pageUrl(flags) {
   if (flags.fixed1080p) url.searchParams.set('layout', '1080p');
   if (flags.testtable !== null) url.searchParams.set('testtable', flags.testtable);
   if (flags.mode) url.searchParams.set('mode', flags.mode);
+  if (flags.fakeMic) url.searchParams.set('fakemic', '');
   // URLSearchParams writes "testtable=" for a bare flag; the app treats both the same.
   return url.toString();
 }
@@ -120,6 +123,7 @@ function createWindow(flags) {
 }
 
 const flags = readFlags(process.argv);
+if (flags.fakeMic) app.commandLine.appendSwitch('use-fake-device-for-media-stream');
 // --multi=<n>: its own settings folder, so two windows don't share localStorage.
 if (flags.multi) app.setPath('userData', `${app.getPath('userData')}-${flags.multi}`);
 

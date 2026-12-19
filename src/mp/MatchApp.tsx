@@ -33,7 +33,8 @@ export function MatchApp({ options, onLeave }: Props) {
   const [settings, update] = useSettings();
   const testTable = isTestTableRequested();
   const camera = useCamera(settings.resolution);
-  const mic = useMicrophone(!testTable);
+  // The fake camera table has no microphone, unless a test microphone was asked for (--fake-mic).
+  const mic = useMicrophone(!testTable || new URLSearchParams(location.search).has('fakemic'));
   const match = useMatch(options);
   const scan = useClickScan();
   const { state } = scan;

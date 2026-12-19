@@ -468,3 +468,6 @@ button.primary:hover { filter: brightness(1.08); }
 .chat-form input:focus { border-color: var(--accent); }
 .chat-form button { background: var(--panel-2); border: 1px solid #3a4352; border-radius: 6px; padding: 0 12px; cursor: pointer; }
 .chat-form button:disabled { opacity: 0.45; cursor: default; }
+
+/* Multiplayer: the sidebar also holds the chat, so keep the card image from crowding it out. */
+.match .card-image { max-height: 42vh; width: auto; max-width: 100%; margin: 0 auto; display: block; }

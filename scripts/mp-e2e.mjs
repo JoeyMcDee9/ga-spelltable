@@ -1,4 +1,4 @@
-// npm run test:mp [-- <screenshot folder>]
+// npm run test:mp [-- <screenshot folder>]      (MP_BUILT=1 tests the built app in dist/ instead)
 // End-to-end check of multiplayer on one computer. Starts `app:mp-test --debug` (relay, Vite,
 // two windows with fake camera tables) and drives both windows over the DevTools protocol:
 // create a room, join it, compare safety words, chat, start, scan a card on the OTHER
@@ -17,7 +17,7 @@ const check = (ok, what) => {
   if (!ok) failures++;
 };
 
-const child = spawn(process.execPath, ['scripts/mp-test.mjs', '--debug'], { stdio: ['ignore', 'pipe', 'pipe'] });
+const child = spawn(process.execPath, ['scripts/mp-test.mjs', '--debug', '--fake-mic', ...(process.env.MP_BUILT ? ['--built'] : [])], { stdio: ['ignore', 'pipe', 'pipe'] });
 child.stdout.on('data', (d) => process.env.VERBOSE && process.stdout.write(d));
 child.stderr.on('data', (d) => process.env.VERBOSE && process.stderr.write(d));
 
@@ -119,6 +119,17 @@ try {
   check(await a.waitFor(`(() => { const v = document.querySelector('.tile.guest video'); return !!v && v.videoWidth > 0 && !v.paused; })()`), "A receives B's camera video");
   check(await b.waitFor(`(() => { const v = document.querySelector('.tile.host video'); return !!v && v.videoWidth > 0 && !v.paused; })()`), "B receives A's camera video");
 
+  // Voice: each side receives the other's (test) microphone.
+  // A remote track is 'muted' until audio packets actually arrive. (Dev builds can also count bytes.)
+  const audioIn = `(async () => { const t = document.querySelector('audio')?.srcObject?.getAudioTracks()[0]; if (!t || t.muted || t.readyState !== 'live') return false; const pc = window.__ahPeer?.pc; if (!pc) return true; let bytes = 0; (await pc.getStats()).forEach((r) => { if (r.type === 'inbound-rtp' && r.kind === 'audio') bytes += r.bytesReceived; }); return bytes > 2000; })()`;
+  check(await a.waitFor(audioIn), "A receives B's voice (audio arriving)");
+  check(await b.waitFor(audioIn), "B receives A's voice (audio arriving)");
+  check(await a.eval(`(() => { const el = document.querySelector('audio'); return !!el && !!el.srcObject && el.srcObject.getAudioTracks().length > 0 && !el.paused; })()`), "B's voice is playing in A's window");
+  await a.key('m', 'KeyM', 77);
+  check(await b.waitFor(`!!document.querySelector('.tile.host .tile-muted')`), 'A mutes (M) and B sees the muted icon on her table');
+  await a.key('m', 'KeyM', 77);
+  check(await b.waitFor(`!document.querySelector('.tile.host .tile-muted')`), 'A unmutes and the icon goes away');
+
   // Safety words match on both sides.
   await a.click('.room-btn');
   await b.click('.room-btn');
@@ -190,6 +201,28 @@ try {
   check(await a.eval(`document.querySelectorAll('.tile.half').length === 2`), 'both: two equal tables');
   await a.shot('7-view-both');
   await b.shot('8-player2-view');
+
+  // B leaves and comes back with the same code; the game carries on from the host's copy.
+  await b.click('.rail-btn.leave');
+  check(await b.waitFor(`!!document.querySelector('.lobby') && document.querySelector('.code-input')?.value === ${JSON.stringify(code)}`), 'B is back in the lobby with the code filled in');
+  check(await a.waitFor(`document.querySelector('.status-banner.peer-left')?.innerText.includes('Bob left')`), 'A sees that Bob left');
+  await b.click('form.lobby-box button.primary');
+  check((await a.waitFor(connected, 30000)) && (await b.waitFor(connected, 30000)), 'B rejoined and both are connected again');
+  check(await b.waitFor(`document.querySelector('.life-player.right .life-value')?.innerText === '3' && ${text('.turn-who')} === 'Your turn'`), 'B got the game back (damage 3, still his turn)');
+  check(await a.waitFor(`[...document.querySelectorAll('.chat-line.system')].some(e => e.innerText === 'Bob is back.')`), 'A sees "Bob is back."');
+
+  // B's app "crashes" (page reload, no goodbye) and joins again by typing the code.
+  await b.eval('location.reload()');
+  await sleep(1500);
+  check(await b.waitFor(`!!document.querySelector('.lobby')`), "B's reloaded app opens on the lobby");
+  check(await b.eval(`document.querySelector('.lobby-field input')?.value === 'Bob'`), 'B\'s name was remembered');
+  await b.type('.code-input', code);
+  await b.click('form.lobby-box button.primary');
+  check((await a.waitFor(connected, 45000)) && (await b.waitFor(connected, 45000)), 'after a crash, B rejoins and both connect again');
+  check(await b.waitFor(`document.querySelector('.life-player.right .life-value')?.innerText === '3'`), 'B gets the game state back from A after the crash');
+  await a.type('.chat-form input', 'welcome back');
+  await a.key('Enter', 'Enter', 13);
+  check(await b.waitFor(`[...document.querySelectorAll('.chat-text')].some(e => e.innerText === 'welcome back')`), 'chat works again after the crash');
 
   const errs = [...a.errors, ...b.errors];
   check(errs.length === 0, `no page errors${errs.length ? ': ' + errs.join(' | ') : ''}`);

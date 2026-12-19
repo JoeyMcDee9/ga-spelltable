@@ -10,7 +10,17 @@
  */
 import { safetyWords } from './crypto';
 
-export type SignalPayload = { k: 'sdp'; description: RTCSessionDescriptionInit } | { k: 'ice'; candidate: RTCIceCandidateInit | null };
+/**
+ * Signaling messages. `sid` is the sender's connection session: a new one whenever an app
+ * (re)creates its connection, so the other side knows to start over instead of mixing two
+ * sessions. A guest announces itself with 'ready' so the host makes a fresh offer.
+ */
+export type SignalPayload = { sid: string } & (
+  | { k: 'sdp'; description: RTCSessionDescriptionInit }
+  | { k: 'ice'; candidate: RTCIceCandidateInit | null }
+  | { k: 'ready' }
+);
+type Unsent = { k: 'sdp'; description: RTCSessionDescriptionInit } | { k: 'ice'; candidate: RTCIceCandidateInit | null } | { k: 'ready' };
 
 export type LinkState = 'connecting' | 'connected' | 'disconnected' | 'failed' | 'closed';
 
@@ -39,6 +49,8 @@ function iceServers(): RTCIceServer[] {
 export function isSignalPayload(v: unknown): v is SignalPayload {
   if (typeof v !== 'object' || v === null) return false;
   const p = v as Record<string, unknown>;
+  if (typeof p.sid !== 'string' || !/^[a-z0-9]{8,32}$/.test(p.sid)) return false;
+  if (p.k === 'ready') return true;
   if (p.k === 'sdp') {
     const d = p.description as Record<string, unknown> | undefined;
     return !!d && (d.type === 'offer' || d.type === 'answer') && typeof d.sdp === 'string' && d.sdp.length < 200_000;
@@ -49,6 +61,10 @@ export function isSignalPayload(v: unknown): v is SignalPayload {
 
 export class PeerLink {
   readonly pc: RTCPeerConnection;
+  /** This connection's session id (sent with every signaling message). */
+  readonly sid = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(36).padStart(2, '0')).join('').slice(0, 16);
+  /** The other side's session id, once heard. */
+  remoteSid: string | null = null;
   private channel: RTCDataChannel | null = null;
   /** Guest only: false until the host's first offer has been answered. */
   private started: boolean;
@@ -73,14 +89,16 @@ export class PeerLink {
       try {
         this.makingOffer = true;
         await pc.setLocalDescription();
-        if (pc.localDescription) ev.signal({ k: 'sdp', description: pc.localDescription.toJSON() });
+        if (pc.localDescription) this.out({ k: 'sdp', description: pc.localDescription.toJSON() });
       } catch (err) {
         console.warn('negotiation failed', err);
       } finally {
         this.makingOffer = false;
       }
     };
-    pc.onicecandidate = ({ candidate }) => ev.signal({ k: 'ice', candidate: candidate ? candidate.toJSON() : null });
+    pc.onicecandidate = ({ candidate }) => this.out({ k: 'ice', candidate: candidate ? candidate.toJSON() : null });
+    // A guest says it's here, so the host (re)starts with a fresh offer.
+    if (polite) queueMicrotask(() => this.out({ k: 'ready' }));
 
     let remote: MediaStream | null = null;
     pc.ontrack = ({ track, streams }) => {
@@ -97,6 +115,10 @@ export class PeerLink {
     };
   }
 
+  private out(p: Unsent): void {
+    if (!this.closed) this.ev.signal({ ...p, sid: this.sid } as SignalPayload);
+  }
+
   /** Pre-agreed channel id: both sides make the same channel, no in-band announcement. */
   private openChannel(): void {
     const ch = this.pc.createDataChannel('game', { negotiated: true, id: 0, ordered: true });
@@ -111,6 +133,7 @@ export class PeerLink {
   async handleSignal(p: SignalPayload): Promise<void> {
     if (this.closed) return;
     const pc = this.pc;
+    if (p.k === 'ready') return;
     if (p.k === 'sdp') {
       const d = p.description;
       const collision = d.type === 'offer' && (this.makingOffer || pc.signalingState !== 'stable');
@@ -119,7 +142,7 @@ export class PeerLink {
       await pc.setRemoteDescription(d);
       if (d.type === 'offer') {
         await pc.setLocalDescription();
-        if (pc.localDescription) this.ev.signal({ k: 'sdp', description: pc.localDescription.toJSON() });
+        if (pc.localDescription) this.out({ k: 'sdp', description: pc.localDescription.toJSON() });
         if (!this.started) {
           // Guest: first offer answered. Now join the data channel and send our camera/mic.
           this.started = true;

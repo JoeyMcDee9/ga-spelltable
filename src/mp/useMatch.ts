@@ -50,7 +50,12 @@ const ERROR_TEXT: Record<SignalError, string> = {
 
 export function useMatch(opts: MatchOptions) {
   const code = opts.joinCode ?? opts.createCode ?? '';
-  const [status, setStatus] = useState<MatchStatus>('connecting');
+  const [status, setStatusState] = useState<MatchStatus>('connecting');
+  const statusRef = useRef<MatchStatus>('connecting');
+  const setStatus = useCallback((s: MatchStatus) => {
+    statusRef.current = s;
+    setStatusState(s);
+  }, []);
   const [error, setError] = useState<string | null>(null);
   const [role, setRole] = useState<Role | null>(null);
   const [game, setGame] = useReducer(gameReducer, null, () => initialGame('host', opts.name));
@@ -71,6 +76,8 @@ export function useMatch(opts: MatchOptions) {
   const answering = useRef(false);
   const nextScanId = useRef(1);
   const seated = useRef(false);
+  /** Is the other player in the room (per the relay)? */
+  const peerInRoom = useRef(false);
 
   const send = useCallback((msg: PeerMessage) => peer.current?.send(msg) ?? false, []);
   const systemLine = useCallback((text: string) => {
@@ -135,6 +142,8 @@ export function useMatch(opts: MatchOptions) {
           break;
         }
         case 'bye':
+          // They pressed Leave: end the call now rather than waiting for it to time out.
+          peerGone.current();
           break;
       }
     },
@@ -150,6 +159,17 @@ export function useMatch(opts: MatchOptions) {
     for (const w of scanWaiters.current.values()) w(null);
     scanWaiters.current.clear();
   }, []);
+
+  /** The other player is gone: drop the call and wait for them to rejoin. */
+  const peerGone = useRef<() => void>(() => undefined);
+  peerGone.current = () => {
+    if (!peer.current && statusRef.current === 'peer-left') return;
+    const g = gameRef.current;
+    const them = roleRef.current ? otherRole(roleRef.current) : 'guest';
+    closePeer();
+    setStatus('peer-left');
+    systemLine(`${nameOf(g, them)} left. Waiting for them to come back…`);
+  };
 
   const openPeer = useCallback(() => {
     closePeer();
@@ -173,7 +193,8 @@ export function useMatch(opts: MatchOptions) {
           setStatus('connected');
           void link.safetyWords().then(setSafety);
         } else if (s === 'disconnected' || s === 'failed') {
-          setStatus('reconnecting');
+          if (!peerInRoom.current) peerGone.current();
+          else setStatus('reconnecting');
         }
       },
     });
@@ -205,23 +226,33 @@ export function useMatch(opts: MatchOptions) {
             seated.current = true;
             setGame({ type: 'reset', me: r, name: opts.name });
           }
+          peerInRoom.current = peers >= 2;
           if (peers >= 2) {
-            // Reconnecting while the link still works: keep it.
+            // Reconnecting to the relay while the call still works: keep it.
             if (!peer.current || peer.current.pc.connectionState !== 'connected') openPeer();
           } else if (!peer.current) {
             setStatus('waiting');
           }
         },
-        onPeerJoined: () => openPeer(),
+        onPeerJoined: () => {
+          peerInRoom.current = true;
+          // If our call still works, they only lost the relay: keep it. A restarted app says so
+          // with a new session id (see onMessage).
+          if (peer.current?.pc.connectionState !== 'connected') openPeer();
+        },
         onPeerLeft: () => {
-          const g = gameRef.current;
-          const them = roleRef.current ? otherRole(roleRef.current) : 'guest';
-          closePeer();
-          setStatus('peer-left');
-          systemLine(`${nameOf(g, them)} left. Waiting for them to come back…`);
+          peerInRoom.current = false;
+          // Their relay connection dropped. If the direct call is still up, carry on; if it
+          // isn't (or it dies later), they're gone.
+          if (peer.current?.pc.connectionState !== 'connected') peerGone.current();
         },
         onMessage: async (msg) => {
-          if (isSignalPayload(msg)) await peer.current?.handleSignal(msg);
+          if (!isSignalPayload(msg)) return;
+          // A message from a new session of theirs (their app restarted or rejoined): start over.
+          if (!peer.current || (peer.current.remoteSid && peer.current.remoteSid !== msg.sid)) openPeer();
+          const link = peer.current!;
+          link.remoteSid ??= msg.sid;
+          await link.handleSignal(msg);
         },
         onError: (reason) => {
           setStatus('error');
