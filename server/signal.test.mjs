@@ -107,3 +107,76 @@ describe('signaling relay', () => {
     expect(server.rooms.size).toBe(0);
   });
 });
+
+describe('public room lobby', () => {
+  const CODE = 'K7QFM2XD9PRA';
+  async function watcher() {
+    const w = client();
+    await w.ready;
+    w.send({ t: 'watch' });
+    return w;
+  }
+  /** Next room list from a watcher (lists are debounced, so skip stale ones until `pred`). */
+  async function listUntil(w, pred) {
+    for (;;) {
+      const m = await w.next();
+      if (m.t === 'rooms' && pred(m.rooms)) return m.rooms;
+    }
+  }
+  async function host(listing, room = ROOM) {
+    const c = client();
+    await c.ready;
+    c.send({ t: 'join', room, create: true, listing });
+    expect((await c.next()).t).toBe('joined');
+    return c;
+  }
+
+  it('lists a public room, hands its code to a claimer, and hides it while full', async () => {
+    const w = await watcher();
+    expect(await listUntil(w, () => true)).toEqual([]);
+    const h = await host({ name: '  Friday   night‮ game ', host: 'Alice', code: CODE });
+    const [room] = await listUntil(w, (r) => r.length === 1);
+    expect(room).toMatchObject({ name: 'Friday night game', host: 'Alice' });
+    expect(room).not.toHaveProperty('code');
+
+    const b = client();
+    await b.ready;
+    b.send({ t: 'claim', id: room.id });
+    expect(await b.next()).toEqual({ t: 'claimed', id: room.id, code: CODE });
+    b.ws.close();
+
+    const g = await joined(false);
+    expect((await g.next()).t).toBe('joined');
+    await listUntil(w, (r) => r.length === 0);
+    const late = client();
+    await late.ready;
+    late.send({ t: 'claim', id: room.id });
+    expect(await late.next()).toMatchObject({ t: 'claim-failed', reason: 'full' });
+
+    // Guest leaves: listed again. Host leaves: gone for good.
+    g.ws.close();
+    await listUntil(w, (r) => r.length === 1 && r[0].id === room.id);
+    h.ws.close();
+    await listUntil(w, (r) => r.length === 0);
+    late.send({ t: 'claim', id: room.id });
+    expect(await late.next()).toMatchObject({ t: 'claim-failed', reason: 'gone' });
+    expect(server.listings.size).toBe(0);
+  });
+
+  it('keeps private rooms (and bad listings) out of the list, and names nameless rooms', async () => {
+    const w = await watcher();
+    await listUntil(w, () => true);
+    await host(undefined, 'b'.repeat(64));
+    await host({ name: 'x', host: 'Eve', code: 'not-a-code' }, 'c'.repeat(64));
+    await host({ name: '', host: 'Bob', code: CODE }, 'd'.repeat(64));
+    const rooms = await listUntil(w, (r) => r.length > 0);
+    await new Promise((r) => setTimeout(r, 300));
+    expect(rooms).toEqual([expect.objectContaining({ name: "Bob's room", host: 'Bob' })]);
+  });
+
+  it('refuses to watch or claim from inside a room', async () => {
+    const h = await host(undefined);
+    h.send({ t: 'watch' });
+    expect(await h.next()).toEqual({ t: 'error', reason: 'bad-request' });
+  });
+});

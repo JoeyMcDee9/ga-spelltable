@@ -55,6 +55,8 @@ export type PeerMessage =
   | { t: 'turn'; turn: TurnState }
   | { t: 'chat'; id: string; text: string }
   | { t: 'roll'; id: string; roll: Roll }
+  /** "Look here": a point on one player's table (x, y are 0..1 of that table's video frame). */
+  | { t: 'ping'; table: Role; x: number; y: number }
   | { t: 'media'; cam: boolean; mic: boolean }
   /** "What card is at (x, y) on your camera?" x, y are 0..1 of the video frame. */
   | { t: 'scanReq'; id: number; x: number; y: number }
@@ -128,6 +130,8 @@ export function parseMessage(raw: unknown): PeerMessage | null {
       if (!okCount || !results.every((v) => isInt(v, 1, max)) || new Set(results).size !== results.length) return null;
       return { t: 'roll', id: m.id, roll: { kind: r.kind as Roll['kind'], max, results: results as number[] } };
     }
+    case 'ping':
+      return isRole(m.table) && isUnit(m.x) && isUnit(m.y) ? { t: 'ping', table: m.table, x: m.x, y: m.y } : null;
     case 'media':
       return typeof m.cam === 'boolean' && typeof m.mic === 'boolean' ? { t: 'media', cam: m.cam, mic: m.mic } : null;
     case 'scanReq':

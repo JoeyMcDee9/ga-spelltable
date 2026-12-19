@@ -17,6 +17,8 @@ interface Props {
   volume: number;
   setVolume: (v: number) => void;
   code: string | null;
+  /** Name of our public room, if it's one. */
+  roomName: string | null;
   statusText: string;
   onLeave: () => void;
 }
@@ -93,6 +95,12 @@ export function DisplayRail(p: Props) {
           </button>
           {roomOpen && (
             <div className="rail-pop room-pop">
+              {p.roomName && (
+                <>
+                  <div className="rail-pop-title">Public room</div>
+                  <div className="room-name">{p.roomName}</div>
+                </>
+              )}
               <div className="rail-pop-title">Room code</div>
               <div className="room-code">{p.code}</div>
               <CopyCodeButton code={p.code} />

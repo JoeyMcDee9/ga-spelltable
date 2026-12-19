@@ -7,7 +7,7 @@ import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { gameReducer, initialGame, nameOf, nextTurn, wire, type GameAction, type GameState } from './game/gameState';
 import { deriveRoom } from './net/crypto';
 import { isSignalPayload, PeerLink, type LinkState } from './net/peer';
-import { normalizeRoomCode } from './net/roomCode';
+import { compactRoomCode, normalizeRoomCode } from './net/roomCode';
 import { SignalingClient, type SignalError } from './net/signaling';
 import { describeRoll, newMessageId, otherRole, parseMessage, PROTOCOL_VERSION, drawNumbers, type PeerMessage, type PlayerWire, type Role, type Roll } from './protocol';
 
@@ -30,12 +30,28 @@ type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K>
 export type ScanAnswer = DistributiveOmit<ScanReply, 'id' | 't'>;
 export type ScanResponder = (x: number, y: number) => Promise<ScanAnswer>;
 
+/** A "look here" marker on one player's table, shown for a few seconds on both screens. */
+export interface Ping {
+  id: number;
+  /** Who pointed. */
+  from: Role;
+  /** Whose table it's on. */
+  table: Role;
+  /** 0..1 of that table's video frame. */
+  x: number;
+  y: number;
+}
+export const PING_MS = 2600;
+const PING_GAP_MS = 200;
+
 export interface MatchOptions {
   name: string;
   serverUrl: string;
   /** Join this code, or create a new room (as host) when it's absent. */
   joinCode?: string;
   createCode?: string;
+  /** Creating: list the room in the public lobby under this name. Absent = private (code only). */
+  publicName?: string;
 }
 
 const ERROR_TEXT: Record<SignalError, string> = {
@@ -58,6 +74,15 @@ export function useMatch(opts: MatchOptions) {
   }, []);
   const [error, setError] = useState<string | null>(null);
   const [role, setRole] = useState<Role | null>(null);
+  const [pings, setPings] = useState<Ping[]>([]);
+  const pingSeq = useRef(0);
+  const lastPing = useRef(0);
+  const addPing = useRef((from: Role, table: Role, x: number, y: number) => {
+    const p: Ping = { id: ++pingSeq.current, from, table, x, y };
+    // Keep a few at most per player, so a flood can't pile up.
+    setPings((list) => [...list.filter((q) => q.from !== from).slice(-6), ...list.filter((q) => q.from === from).slice(-2), p]);
+    setTimeout(() => setPings((list) => list.filter((q) => q.id !== p.id)), PING_MS);
+  });
   const [game, setGame] = useReducer(gameReducer, null, () => initialGame('host', opts.name));
   const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null);
   const [remoteMedia, setRemoteMedia] = useState({ cam: true, mic: true });
@@ -116,6 +141,9 @@ export function useMatch(opts: MatchOptions) {
           break;
         case 'chat':
           setGame({ type: 'chat', line: { id: m.id, from: them, text: m.text, at } });
+          break;
+        case 'ping':
+          addPing.current(them, m.table, m.x, m.y);
           break;
         case 'roll':
           setGame({ type: 'chat', line: { id: m.id, from: them, text: describeRoll(m.roll), at, roll: m.roll } });
@@ -219,6 +247,8 @@ export function useMatch(opts: MatchOptions) {
     setStatus('connecting');
     void deriveRoom(normalized).then((keys) => {
       if (cancelled) return;
+      const listing =
+        !opts.joinCode && opts.publicName !== undefined ? { name: opts.publicName, host: opts.name, code: compactRoomCode(normalized) } : undefined;
       const client = new SignalingClient(opts.serverUrl, keys, !opts.joinCode, {
         onJoined: (r, peers) => {
           roleRef.current = r;
@@ -262,7 +292,7 @@ export function useMatch(opts: MatchOptions) {
           setError(ERROR_TEXT[reason] ?? 'Connection error.');
         },
         onRelayLost: () => setRelayLost(true),
-      });
+      }, listing);
       signal.current = client;
       client.connect();
     });
@@ -329,6 +359,18 @@ export function useMatch(opts: MatchOptions) {
     [apply],
   );
 
+  /** Point at a spot on a table (x, y: 0..1 of its video frame). Both players see it. */
+  const pointAt = useCallback((table: Role, x: number, y: number) => {
+    const me = roleRef.current;
+    const now = Date.now();
+    if (!me || now - lastPing.current < PING_GAP_MS) return;
+    lastPing.current = now;
+    const cx = Math.min(1, Math.max(0, x));
+    const cy = Math.min(1, Math.max(0, y));
+    addPing.current(me, table, cx, cy);
+    peer.current?.send({ t: 'ping', table, x: cx, y: cy });
+  }, []);
+
   /** Our camera / mic tracks, sent to the peer now and on every (re)connect. */
   const setLocalTracks = useCallback((video: MediaStreamTrack | null, audio: MediaStreamTrack | null) => {
     tracks.current = { video, audio };
@@ -375,7 +417,8 @@ export function useMatch(opts: MatchOptions) {
     remoteMedia,
     safety,
     relayLost,
-    actions: { setPlayer, addDamage, start, endTurn, chat, roll },
+    actions: { setPlayer, addDamage, start, endTurn, chat, roll, pointAt },
+    pings,
     setLocalTracks,
     setMediaState,
     requestScan,

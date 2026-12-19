@@ -22,6 +22,14 @@ export interface SignalHandlers {
   onRelayLost?: () => void;
 }
 
+/** Puts a room in the public lobby list (host only). The code is how claimers get in. */
+export interface RoomListing {
+  name: string;
+  host: string;
+  /** The room code without dashes. */
+  code: string;
+}
+
 export class SignalingClient {
   private ws: WebSocket | null = null;
   private inbox: Promise<void> = Promise.resolve();
@@ -39,6 +47,7 @@ export class SignalingClient {
     private readonly keys: RoomKeys,
     create: boolean,
     private readonly h: SignalHandlers,
+    private readonly listing?: RoomListing,
   ) {
     this.createNext = create;
   }
@@ -53,7 +62,7 @@ export class SignalingClient {
       return;
     }
     this.ws = ws;
-    ws.onopen = () => ws.send(JSON.stringify({ t: 'join', room: this.keys.roomId, create: this.createNext }));
+    ws.onopen = () => ws.send(JSON.stringify({ t: 'join', room: this.keys.roomId, create: this.createNext, listing: this.listing }));
     ws.onmessage = (ev) => {
       let msg: { t?: string; role?: Role; peers?: number; data?: unknown; reason?: SignalError };
       try {

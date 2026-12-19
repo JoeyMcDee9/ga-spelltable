@@ -17,9 +17,9 @@ export const MAX_NAME_LENGTH = 24;
 const KEY = 'archived-historia.profile';
 
 /** Trim, collapse spaces, drop control characters, cap the length. Used for our name and the peer's. */
-export function sanitizeName(raw: string): string {
+export function sanitizeName(raw: string, max = MAX_NAME_LENGTH): string {
   // eslint-disable-next-line no-control-regex
-  return raw.replace(/[\u0000-\u001f\u007f-\u009f​-‏‪-‮]/g, '').replace(/\s+/g, ' ').trim().slice(0, MAX_NAME_LENGTH);
+  return raw.replace(/[\u0000-\u001f\u007f-\u009f​-‏‪-‮]/g, '').replace(/\s+/g, ' ').trim().slice(0, max).trim();
 }
 
 export function loadSessionProfile(): PlayerProfile {

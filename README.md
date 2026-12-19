@@ -88,7 +88,7 @@ npm run sync-data            # copies from ../ga-scanner/public/index
 These mechanics are known to be missing because no reminder text was found for them: Kindle, Deluge, Harmonize, Upkeep, Cardistry, Equestrian, Balance, Elysian Aura, On Premiere.
 
 ## Multiplayer
-Two players join a room with a code, such as `K7QF-M2XD-9PRA`. Each sees both tables and can click a card on either one to identify it. When you click your opponent's table, their app identifies the card from its own full-resolution camera, so it works even when the video arrives blurry. If no answer comes back in 4 seconds, the received video is used instead.
+Players meet in the **lobby**. Create a **public** room (give it a name, and it's listed under *Open rooms* for anyone to join) or a **private** one (not listed; share its code, such as `K7QF-M2XD-9PRA`). Each player sees both tables and can click a card on either one to identify it. **Right-click** a spot on either table to point at it: a marker with your name shows on both screens for a few seconds. When you click your opponent's table, their app identifies the card from its own full-resolution camera, so it works even when the video arrives blurry. If no answer comes back in 4 seconds, the received video is used instead.
 
 - **Left rail:** view modes are Focus P1, Focus P2, Both and Turn player (keys `1` to `4`). It also has mic, camera and opponent volume, the room code with the safety words, and Leave.
 - **Top:** a shared life counter. Each player picks their own champion, and either player can change either total, as at a real table. The host chooses who goes first. **End turn** (`E`) passes the turn.
@@ -97,7 +97,7 @@ Two players join a room with a code, such as `K7QF-M2XD-9PRA`. Each sees both ta
 
 ### Privacy and encryption
 - Video, voice, chat and game data go **directly** between the two players over WebRTC. They are always encrypted (DTLS-SRTP).
-- The matchmaking server (`server/signal.mjs`) only introduces the players. It sees a hash of the room code, never the code itself. The connection details it relays are sealed with AES-GCM, using a key derived from the code (PBKDF2). So the server can't read them, and it can't swap them to listen in.
+- The matchmaking server (`server/signal.mjs`) only introduces the players. For a private room it sees a hash of the room code, never the code itself. A public room's code is held by the server so it can hand it to whoever joins from the lobby; the call is still encrypted end to end, and the safety words still show if anyone is in the middle. The connection details it relays are sealed with AES-GCM, using a key derived from the code (PBKDF2). So the server can't read them, and it can't swap them to listen in.
 - **Safety words** (Room button): four words made from both connections' encryption fingerprints. If they match on both screens when you read them out, nobody is in the middle.
 - In a direct call each player can see the other's IP address, as with any P2P call.
 
