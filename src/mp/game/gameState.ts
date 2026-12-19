@@ -3,7 +3,7 @@
  * actions (their own, and the peer's from the data channel), so both screens agree.
  * Pure: no I/O, no clocks except the `at` passed in.
  */
-import type { PlayerWire, Role, TurnState } from '../protocol';
+import type { PlayerWire, Role, Roll, TurnState } from '../protocol';
 import { otherRole } from '../protocol';
 
 export interface MatchPlayer extends PlayerWire {
@@ -17,6 +17,8 @@ export interface ChatLine {
   text: string;
   /** ms since epoch, local clock of the receiving app. */
   at: number;
+  /** Set for a die roll / random number; `text` then describes it. */
+  roll?: Roll;
 }
 
 export interface GameState {

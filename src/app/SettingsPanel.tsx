@@ -16,12 +16,14 @@ interface Props {
   onHome?: () => void;
   /** Multiplayer keeps life in the shared game, so it hides this panel's life section. */
   lifeSection?: boolean;
+  /** Extra section(s) shown above the keys hint. */
+  extra?: React.ReactNode;
   /** Replaces the keys hint at the bottom. */
   hint?: React.ReactNode;
 }
 
 /** Off-stream controls (toggle with H). */
-export function SettingsPanel({ settings, update, camera, life, setLife, resetLife, onChooseChampion, onClose, onHome, lifeSection = true, hint }: Props) {
+export function SettingsPanel({ settings, update, camera, life, setLife, resetLife, onChooseChampion, onClose, onHome, lifeSection = true, extra, hint }: Props) {
   return (
     <div className="settings" onClick={(e) => e.stopPropagation()}>
       <div className="settings-head">
@@ -106,6 +108,7 @@ export function SettingsPanel({ settings, update, camera, life, setLife, resetLi
         </div>
       </div>
       )}
+      {extra}
       {hint ?? (
       <p className="hint">
         Keys: <kbd>H</kbd> settings · <kbd>Esc</kbd> clear card · <kbd>Q</kbd>/<kbd>A</kbd> left player ±1 damage · <kbd>P</kbd>/<kbd>L</kbd> right player ±1 (hold <kbd>Shift</kbd> for 5). You can also click a counter (+1) or right-click it (−1). For OBS, capture this window; add <code>?layout=1080p</code> to the address for a fixed 1920×1080 page.

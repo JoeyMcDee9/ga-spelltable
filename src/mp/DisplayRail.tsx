@@ -16,7 +16,6 @@ interface Props {
   volume: number;
   setVolume: (v: number) => void;
   code: string | null;
-  safety: string[] | null;
   statusText: string;
   onLeave: () => void;
 }
@@ -28,8 +27,8 @@ export function DisplayRail(p: Props) {
   const [copied, setCopied] = useState(false);
 
   const modes: { id: DisplayMode; label: string; title: string; icon: ReactNode; key: string }[] = [
-    { id: 'p1', label: 'P1', title: `Focus ${p.p1Name}`, icon: <FocusIcon side="left" />, key: '1' },
-    { id: 'p2', label: 'P2', title: `Focus ${p.p2Name}`, icon: <FocusIcon side="right" />, key: '2' },
+    { id: 'p1', label: 'Player 1', title: `Focus ${p.p1Name}`, icon: <FocusIcon side="left" />, key: '1' },
+    { id: 'p2', label: 'Player 2', title: `Focus ${p.p2Name}`, icon: <FocusIcon side="right" />, key: '2' },
     { id: 'both', label: 'Both', title: 'Both tables equally', icon: <BothIcon />, key: '3' },
     { id: 'turn', label: 'Turn', title: 'Focus whoever has the turn', icon: <TurnIcon />, key: '4' },
   ];
@@ -110,15 +109,6 @@ export function DisplayRail(p: Props) {
               </button>
               <div className="rail-pop-title">Status</div>
               <div>{p.statusText}</div>
-              <div className="rail-pop-title">Safety words</div>
-              {p.safety ? (
-                <>
-                  <div className="safety-words">{p.safety.join(' · ')}</div>
-                  <small>Your opponent should see the same words. If they match, nobody is listening in on your connection.</small>
-                </>
-              ) : (
-                <small>Shown once you're connected.</small>
-              )}
             </div>
           )}
         </div>

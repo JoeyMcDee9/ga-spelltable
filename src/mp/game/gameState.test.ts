@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseMessage } from '../protocol';
+import { DICE, parseMessage, randomInt } from '../protocol';
 import { gameReducer, initialGame, nextTurn, type GameState } from './gameState';
 
 const named = (): GameState => gameReducer(initialGame('host', 'Alice'), { type: 'name', who: 'guest', name: 'Bob' });
@@ -89,5 +89,31 @@ describe('peer message validation', () => {
 
   it('caps chat length', () => {
     expect((ok({ t: 'chat', id: 'abc123', text: 'a'.repeat(900) }) as { text: string }).text).toHaveLength(500);
+  });
+});
+
+describe('dice and random numbers', () => {
+  const roll = (r: unknown) => parseMessage(JSON.stringify({ t: 'roll', id: 'abc123', roll: r }));
+  it('accepts real dice and picks', () => {
+    for (const d of DICE) expect(roll({ kind: 'die', max: d, result: d })).not.toBeNull();
+    expect(roll({ kind: 'number', max: 50, result: 1 })).toEqual({ t: 'roll', id: 'abc123', roll: { kind: 'number', max: 50, result: 1 } });
+  });
+  it('rejects impossible results and odd dice', () => {
+    expect(roll({ kind: 'die', max: 20, result: 21 })).toBeNull();
+    expect(roll({ kind: 'die', max: 20, result: 0 })).toBeNull();
+    expect(roll({ kind: 'die', max: 7, result: 3 })).toBeNull();
+    expect(roll({ kind: 'number', max: 1, result: 1 })).toBeNull();
+    expect(roll({ kind: 'number', max: 10, result: 2.5 })).toBeNull();
+    expect(roll({ kind: 'coin', max: 2, result: 1 })).toBeNull();
+  });
+  it('randomInt stays in range and covers it', () => {
+    const seen = new Set<number>();
+    for (let i = 0; i < 2000; i++) {
+      const v = randomInt(6);
+      expect(v).toBeGreaterThanOrEqual(1);
+      expect(v).toBeLessThanOrEqual(6);
+      seen.add(v);
+    }
+    expect(seen.size).toBe(6);
   });
 });

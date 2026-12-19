@@ -223,7 +223,6 @@ export function MatchApp({ options, onLeave }: Props) {
         volume={volume}
         setVolume={setVolume}
         code={match.code}
-        safety={match.safety}
         statusText={statusText(match.status, theirName, match.relayLost)}
         onLeave={() => onLeave(match.code)}
       />
@@ -247,9 +246,24 @@ export function MatchApp({ options, onLeave }: Props) {
               onChooseChampion={(side) => setChoosingFor(sideRole(side))}
               onClose={() => setSettingsOpen(false)}
               lifeSection={false}
+              extra={
+                <div className="settings-section">
+                  <div className="settings-title">Connection security</div>
+                  {match.safety ? (
+                    <>
+                      <div className="safety-words">{match.safety.join(' · ')}</div>
+                      <p className="hint">
+                        Safety words. Your opponent sees the same words in their settings. If they match, nobody is listening in on your connection.
+                      </p>
+                    </>
+                  ) : (
+                    <p className="hint">Safety words appear here once you're connected.</p>
+                  )}
+                </div>
+              }
               hint={
                 <p className="hint">
-                  Keys: <kbd>1</kbd>–<kbd>4</kbd> view · <kbd>E</kbd> end turn · <kbd>M</kbd> mute · <kbd>Q</kbd>/<kbd>A</kbd> P1 ±1 damage · <kbd>P</kbd>/<kbd>L</kbd> P2 ±1 (
+                  Keys: <kbd>1</kbd>–<kbd>4</kbd> view · <kbd>E</kbd> end turn · <kbd>M</kbd> mute · <kbd>Q</kbd>/<kbd>A</kbd> Player 1 ±1 damage · <kbd>P</kbd>/<kbd>L</kbd> Player 2 ±1 (
                   <kbd>Shift</kbd> for 5) · <kbd>/</kbd> search · <kbd>H</kbd> settings. Click a player's name in the life band to pick their champion.
                 </p>
               }
@@ -284,7 +298,7 @@ export function MatchApp({ options, onLeave }: Props) {
         life={life}
         onSetChampion={(side, card) => setChampion(sideRole(side), championFromCard(card))}
         extraTools={mic.track || mic.error ? <MicMenu mic={mic} /> : null}
-        footer={<ChatLog game={game} me={match.role} connected={connected} onSend={actions.chat} />}
+        footer={<ChatLog game={game} me={match.role} connected={connected} onSend={actions.chat} onRoll={actions.roll} />}
       />
       <audio ref={audio} autoPlay />
     </div>

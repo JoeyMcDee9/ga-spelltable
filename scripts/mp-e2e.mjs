@@ -72,7 +72,7 @@ async function connect(port) {
       for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
     },
     async type(selector, text) {
-      await evalv(`document.querySelector(${JSON.stringify(selector)}).focus()`);
+      await evalv(`document.querySelector(${JSON.stringify(selector)}).focus(); document.querySelector(${JSON.stringify(selector)}).select?.()`);
       await send('Input.insertText', { text });
     },
     async key(key, code, vk) {
@@ -130,17 +130,43 @@ try {
   await a.key('m', 'KeyM', 77);
   check(await b.waitFor(`!document.querySelector('.tile.host .tile-muted')`), 'A unmutes and the icon goes away');
 
-  // Safety words match on both sides.
+  // The Room menu shows the code, not the safety words; those are in settings.
   await a.click('.room-btn');
-  await b.click('.room-btn');
+  check(await a.waitFor(`!!document.querySelector('.room-pop') && !document.querySelector('.room-pop .safety-words') && document.querySelector('.room-pop .room-code')?.innerText === ${JSON.stringify(code)}`), 'Room menu shows the code without safety words');
+  await a.shot('2-room-menu');
+  await a.click('.room-btn');
+  // Safety words match on both sides (settings).
+  await a.key('h', 'KeyH', 72);
+  await b.key('h', 'KeyH', 72);
   await a.waitFor(`!!document.querySelector('.safety-words')`);
   await b.waitFor(`!!document.querySelector('.safety-words')`);
   const [wa, wb] = [await a.eval(text('.safety-words')), await b.eval(text('.safety-words'))];
   check(!!wa && wa === wb, `safety words match ("${wa}")`);
-  await a.shot('2-room-info');
-  await a.key('Escape', 'Escape', 27);
-  await a.click('.room-btn');
-  await b.click('.room-btn');
+  await a.shot('2-settings-safety');
+  await a.key('h', 'KeyH', 72);
+  await b.key('h', 'KeyH', 72);
+  check(await a.waitFor(`!document.querySelector('.settings')`), 'settings close again');
+  check(await a.eval(`[...document.querySelectorAll('.rail-btn span')].map(e => e.innerText).slice(0, 2).join('|') === 'Player 1|Player 2' && document.querySelector('.tile.host .tile-seat')?.innerText === 'Player 1'`), 'seats are labelled "Player 1" / "Player 2"');
+
+  // Dice: B rolls a D20, A picks 1..50; both logs show the same results.
+  await b.click('.dice-btn');
+  check(await b.waitFor(`document.querySelectorAll('.dice-die').length === 6`), 'dice menu opens with D4, D6, D8, D10, D12, D20');
+  await b.shot('2-dice-menu');
+  await b.eval(`[...document.querySelectorAll('.dice-die')].find(x => x.innerText === 'D20').click()`);
+  const rollLine = `(() => { const l = [...document.querySelectorAll('.chat-line.roll')].pop(); return l ? l.querySelector('.roll-text').innerText.replace(/^\\S+ /, '') + '=' + l.querySelector('.roll-result').innerText : ''; })()`;
+  check(await a.waitFor(`${rollLine}.startsWith('rolled a D20=')`), "B's D20 roll shows in A's chat");
+  const [ra, rb] = [await a.eval(rollLine), await b.eval(rollLine)];
+  const d20 = Number(ra.split('=')[1]);
+  check(ra === rb && d20 >= 1 && d20 <= 20, `both see the same D20 result (${d20})`);
+  await a.click('.dice-btn');
+  await a.eval(`(() => { const i = document.querySelector('.dice-rng input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, '50'); i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await sleep(100);
+  await a.click('.dice-rng button');
+  await sleep(300);
+  await a.shot('2-after-pick');
+  check(await b.waitFor(`${rollLine}.startsWith('picked a number from 1 to 50=')`), "A's random number (1 to 50) shows in B's chat");
+  const pick = Number((await b.eval(rollLine)).split('=')[1]);
+  check(pick >= 1 && pick <= 50 && (await a.eval(rollLine)) === (await b.eval(rollLine)), `both see the same random number (${pick})`);
 
   // Chat both ways.
   await b.type('.chat-form input', 'hello from Bob');

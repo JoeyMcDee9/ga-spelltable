@@ -12,6 +12,17 @@ export const otherRole = (r: Role): Role => (r === 'host' ? 'guest' : 'host');
 /** Bump when messages change incompatibly; shown to players if versions differ. */
 export const PROTOCOL_VERSION = 1;
 export const MAX_CHAT = 500;
+/** Dice in the chat's dice menu. */
+export const DICE = [4, 6, 8, 10, 12, 20] as const;
+/** Highest number the random-number picker allows. */
+export const MAX_PICK = 1_000_000;
+
+/** A die roll or a random pick from 1..max, made by the sender and shown in both chat logs. */
+export interface Roll {
+  kind: 'die' | 'number';
+  max: number;
+  result: number;
+}
 const MAX_RAW = 16 * 1024;
 const MAX_DAMAGE = 999;
 
@@ -38,6 +49,7 @@ export type PeerMessage =
   | { t: 'start'; first: Role }
   | { t: 'turn'; turn: TurnState }
   | { t: 'chat'; id: string; text: string }
+  | { t: 'roll'; id: string; roll: Roll }
   | { t: 'media'; cam: boolean; mic: boolean }
   /** "What card is at (x, y) on your camera?" x, y are 0..1 of the video frame. */
   | { t: 'scanReq'; id: number; x: number; y: number }
@@ -100,6 +112,13 @@ export function parseMessage(raw: unknown): PeerMessage | null {
       const text = cleanChat(m.text);
       return text ? { t: 'chat', id: m.id, text } : null;
     }
+    case 'roll': {
+      const r = m.roll;
+      if (!isId(m.id) || !isObj(r)) return null;
+      const okMax = r.kind === 'die' ? (DICE as readonly number[]).includes(r.max as number) : r.kind === 'number' && isInt(r.max, 2, MAX_PICK);
+      if (!okMax || !isInt(r.result, 1, r.max as number)) return null;
+      return { t: 'roll', id: m.id, roll: { kind: r.kind as Roll['kind'], max: r.max as number, result: r.result as number } };
+    }
     case 'media':
       return typeof m.cam === 'boolean' && typeof m.mic === 'boolean' ? { t: 'media', cam: m.cam, mic: m.mic } : null;
     case 'scanReq':
@@ -131,4 +150,18 @@ export function cleanChat(text: string): string {
 export function newMessageId(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(9));
   return [...bytes].map((b) => b.toString(36).padStart(2, '0')).join('').slice(0, 16);
+}
+
+/** A fair random whole number from 1 to max (crypto random, no modulo bias). */
+export function randomInt(max: number): number {
+  const limit = Math.floor(0x100000000 / max) * max;
+  const buf = new Uint32Array(1);
+  for (;;) {
+    crypto.getRandomValues(buf);
+    if (buf[0] < limit) return (buf[0] % max) + 1;
+  }
+}
+
+export function describeRoll(r: Roll): string {
+  return r.kind === 'die' ? `rolled a D${r.max}` : `picked a number from 1 to ${r.max.toLocaleString()}`;
 }

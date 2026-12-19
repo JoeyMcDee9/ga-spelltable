@@ -9,7 +9,7 @@ import { deriveRoom } from './net/crypto';
 import { isSignalPayload, PeerLink, type LinkState } from './net/peer';
 import { normalizeRoomCode } from './net/roomCode';
 import { SignalingClient, type SignalError } from './net/signaling';
-import { newMessageId, otherRole, parseMessage, PROTOCOL_VERSION, type PeerMessage, type PlayerWire, type Role } from './protocol';
+import { describeRoll, newMessageId, otherRole, parseMessage, PROTOCOL_VERSION, randomInt, type PeerMessage, type PlayerWire, type Role, type Roll } from './protocol';
 
 export type MatchStatus =
   /** Deriving keys / reaching the relay. */
@@ -116,6 +116,9 @@ export function useMatch(opts: MatchOptions) {
           break;
         case 'chat':
           setGame({ type: 'chat', line: { id: m.id, from: them, text: m.text, at } });
+          break;
+        case 'roll':
+          setGame({ type: 'chat', line: { id: m.id, from: them, text: describeRoll(m.roll), at, roll: m.roll } });
           break;
         case 'media':
           setRemoteMedia({ cam: m.cam, mic: m.mic });
@@ -314,6 +317,17 @@ export function useMatch(opts: MatchOptions) {
     },
     [apply],
   );
+  /** Roll a die (max = sides) or pick a random number from 1..max; both players see the result. */
+  const roll = useCallback(
+    (kind: Roll['kind'], max: number) => {
+      const me = roleRef.current;
+      if (!me) return;
+      const r: Roll = { kind, max, result: randomInt(max) };
+      const id = newMessageId();
+      apply({ type: 'chat', line: { id, from: me, text: describeRoll(r), at: Date.now(), roll: r } }, { t: 'roll', id, roll: r });
+    },
+    [apply],
+  );
 
   /** Our camera / mic tracks, sent to the peer now and on every (re)connect. */
   const setLocalTracks = useCallback((video: MediaStreamTrack | null, audio: MediaStreamTrack | null) => {
@@ -361,7 +375,7 @@ export function useMatch(opts: MatchOptions) {
     remoteMedia,
     safety,
     relayLost,
-    actions: { setPlayer, addDamage, start, endTurn, chat },
+    actions: { setPlayer, addDamage, start, endTurn, chat, roll },
     setLocalTracks,
     setMediaState,
     requestScan,

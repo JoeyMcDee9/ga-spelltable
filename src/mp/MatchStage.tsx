@@ -32,7 +32,7 @@ interface Props {
 
 /**
  * Both players' tables. Player 1 (host) is always on the left when side by side, on both
- * screens, so "P1" and "P2" mean the same to both players. Both videos stay mounted when
+ * screens, so "Player 1" and "Player 2" mean the same to both players. Both videos stay mounted when
  * the layout changes, so switching modes never interrupts the picture.
  */
 export function MatchStage({ focus, host, guest, showOutlines, onFocus }: Props) {
@@ -55,7 +55,7 @@ export function MatchStage({ focus, host, guest, showOutlines, onFocus }: Props)
             />
             {t.placeholder && <div className="tile-placeholder">{t.placeholder}</div>}
             <div className="tile-label">
-              <span className="tile-seat">{role === 'host' ? 'P1' : 'P2'}</span>
+              <span className="tile-seat">{role === 'host' ? 'Player 1' : 'Player 2'}</span>
               <span className="tile-name">{t.name}</span>
               {t.isLocal && <span className="tile-you">you</span>}
               {t.micOff && (
