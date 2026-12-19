@@ -223,11 +223,8 @@ export function MatchApp({ options, onLeave }: Props) {
         setMode={setMode}
         p1Name={nameOf(game, 'host')}
         p2Name={nameOf(game, 'guest')}
-        micMuted={mic.muted}
-        micAvailable={!!mic.track}
-        toggleMic={toggleMic}
-        camOn={camOn}
-        toggleCam={() => setCamOn((c) => !c)}
+        call={{ micMuted: mic.muted, micAvailable: !!mic.track, toggleMic, camOn, toggleCam: () => setCamOn((c) => !c) }}
+        spectators={match.spectators.map((s) => s.name ?? 'Someone')}
         volume={volume}
         setVolume={setVolume}
         code={match.code}
@@ -238,7 +235,15 @@ export function MatchApp({ options, onLeave }: Props) {
         {settings.showLife && (
           <LifeCounter life={life} add={(side, n) => actions.addDamage(sideRole(side), n)} greenSide="left" onChooseChampion={(side) => setChoosingFor(sideRole(side))} />
         )}
-        <TurnBar me={me} connected={connected} turn={game.turn} nameOf={(r) => nameOf(game, r)} onStart={actions.start} onEndTurn={actions.endTurn} />
+        <TurnBar
+          me={me}
+          connected={connected}
+          turn={game.turn}
+          nameOf={(r) => nameOf(game, r)}
+          onStart={actions.start}
+          onEndTurn={actions.endTurn}
+          watchers={match.spectators.map((x) => x.name ?? 'Someone')}
+        />
         <div className="match-stage-area">
           <MatchStage focus={focus} host={tile('host')} guest={tile('guest')} showOutlines={settings.showOutlines} onFocus={(r) => setMode(r === 'host' ? 'p1' : 'p2')} />
           <StatusBanner
@@ -341,7 +346,9 @@ function TurnBar({
   nameOf: name,
   onStart,
   onEndTurn,
+  watchers,
 }: {
+  watchers: string[];
   me: Role;
   connected: boolean;
   turn: { player: Role; n: number } | null;
@@ -356,10 +363,12 @@ function TurnBar({
     return () => clearTimeout(t);
   }, [confirmNew]);
   const them = otherRole(me);
+  const watching = <WatchCount names={watchers} />;
 
   if (!turn) {
     return (
       <div className="turn-bar">
+        {watching}
         {me === 'host' ? (
           <>
             <span className="turn-label">Start the game:</span>
@@ -382,6 +391,7 @@ function TurnBar({
   const mine = turn.player === me;
   return (
     <div className={`turn-bar${mine ? ' mine' : ''}`}>
+      {watching}
       <span className="turn-number">Turn {turn.n}</span>
       <strong className="turn-who">{mine ? 'Your turn' : `${name(turn.player)}'s turn`}</strong>
       {mine && (
@@ -463,5 +473,19 @@ function StatusBanner({
         </>
       )}
     </div>
+  );
+}
+
+/** "2 watching", with the names on hover. Nothing when nobody is. */
+export function WatchCount({ names }: { names: string[] }) {
+  if (!names.length) return null;
+  return (
+    <span className="watch-count" title={`Watching: ${names.join(', ')}`}>
+      <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+        <path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12Z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
+        <circle cx="12" cy="12" r="3" fill="currentColor" />
+      </svg>
+      {names.length} watching
+    </span>
   );
 }

@@ -28,7 +28,7 @@ export interface Roll {
   max: number;
   results: number[];
 }
-const MAX_RAW = 16 * 1024;
+const MAX_RAW = 64 * 1024;
 const MAX_DAMAGE = 999;
 
 export interface PlayerWire {
@@ -44,6 +44,17 @@ export interface TurnState {
   n: number;
 }
 
+/** A chat line as sent to an arriving spectator. */
+export interface BacklogLine {
+  id: string;
+  from: Role | 'system' | 'spectator';
+  /** Spectator lines: who wrote it. */
+  name?: string;
+  text: string;
+  roll?: Roll;
+}
+export const MAX_BACKLOG = 80;
+
 export type ScanFailure = 'nocard' | 'unrecognised' | 'busy' | 'nocamera';
 
 export type PeerMessage =
@@ -55,6 +66,10 @@ export type PeerMessage =
   | { t: 'turn'; turn: TurnState }
   | { t: 'chat'; id: string; text: string }
   | { t: 'roll'; id: string; roll: Roll }
+  /** Player → spectators: a spectator's chat line, passed on to the other spectators. */
+  | { t: 'specChat'; id: string; name: string; text: string }
+  /** Host → a spectator who just arrived: recent chat. */
+  | { t: 'backlog'; lines: BacklogLine[] }
   /** "Look here": a point on one player's table (x, y are 0..1 of that table's video frame). */
   | { t: 'ping'; table: Role; x: number; y: number }
   | { t: 'media'; cam: boolean; mic: boolean }
@@ -120,15 +135,37 @@ export function parseMessage(raw: unknown): PeerMessage | null {
       return text ? { t: 'chat', id: m.id, text } : null;
     }
     case 'roll': {
-      const r = m.roll;
-      if (!isId(m.id) || !isObj(r)) return null;
-      const okMax = r.kind === 'die' ? (DICE as readonly number[]).includes(r.max as number) : r.kind === 'number' && isInt(r.max, 1, MAX_PICK);
-      if (!okMax || !Array.isArray(r.results)) return null;
-      const max = r.max as number;
-      const results = r.results as unknown[];
-      const okCount = r.kind === 'die' ? results.length === 1 : results.length >= 1 && results.length <= Math.min(MAX_PICK_COUNT, max);
-      if (!okCount || !results.every((v) => isInt(v, 1, max)) || new Set(results).size !== results.length) return null;
-      return { t: 'roll', id: m.id, roll: { kind: r.kind as Roll['kind'], max, results: results as number[] } };
+      const roll = parseRoll(m.roll);
+      return isId(m.id) && roll ? { t: 'roll', id: m.id, roll } : null;
+    }
+    case 'specChat': {
+      if (!isId(m.id) || typeof m.text !== 'string' || typeof m.name !== 'string') return null;
+      const text = cleanChat(m.text);
+      const name = sanitizeName(m.name);
+      return text && name ? { t: 'specChat', id: m.id, name, text } : null;
+    }
+    case 'backlog': {
+      if (!Array.isArray(m.lines) || m.lines.length > MAX_BACKLOG) return null;
+      const lines: BacklogLine[] = [];
+      for (const l of m.lines as unknown[]) {
+        if (!isObj(l) || !isId(l.id) || typeof l.text !== 'string') return null;
+        if (l.from !== 'system' && l.from !== 'spectator' && !isRole(l.from)) return null;
+        const text = cleanChat(l.text);
+        if (!text) continue;
+        const line: BacklogLine = { id: l.id, from: l.from as BacklogLine['from'], text };
+        if (l.from === 'spectator') {
+          const name = typeof l.name === 'string' ? sanitizeName(l.name) : '';
+          if (!name) continue;
+          line.name = name;
+        }
+        if (l.roll !== undefined) {
+          const roll = parseRoll(l.roll);
+          if (!roll) return null;
+          line.roll = roll;
+        }
+        lines.push(line);
+      }
+      return { t: 'backlog', lines };
     }
     case 'ping':
       return isRole(m.table) && isUnit(m.x) && isUnit(m.y) ? { t: 'ping', table: m.table, x: m.x, y: m.y } : null;
@@ -152,6 +189,17 @@ export function parseMessage(raw: unknown): PeerMessage | null {
     default:
       return null;
   }
+}
+
+function parseRoll(r: unknown): Roll | null {
+  if (!isObj(r)) return null;
+  const okMax = r.kind === 'die' ? (DICE as readonly number[]).includes(r.max as number) : r.kind === 'number' && isInt(r.max, 1, MAX_PICK);
+  if (!okMax || !Array.isArray(r.results)) return null;
+  const max = r.max as number;
+  const results = r.results as unknown[];
+  const okCount = r.kind === 'die' ? results.length === 1 : results.length >= 1 && results.length <= Math.min(MAX_PICK_COUNT, max);
+  if (!okCount || !results.every((v) => isInt(v, 1, max)) || new Set(results).size !== results.length) return null;
+  return { kind: r.kind as Roll['kind'], max, results: results as number[] };
 }
 
 /** Chat text: no control characters (newlines kept), trimmed, capped. */

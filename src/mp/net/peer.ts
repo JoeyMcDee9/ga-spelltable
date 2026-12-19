@@ -1,5 +1,5 @@
 /**
- * The direct WebRTC connection between the two players: camera video, microphone audio and
+ * A direct WebRTC connection (player ↔ player, or player ↔ spectator): camera video, microphone audio and
  * a reliable data channel for game messages. WebRTC encrypts all of it (DTLS-SRTP / DTLS);
  * the session descriptions that carry the encryption fingerprints travel sealed through
  * the signaling relay (see crypto.ts).
@@ -78,6 +78,8 @@ export class PeerLink {
   constructor(
     private readonly polite: boolean,
     private readonly ev: PeerEvents,
+    /** Cap our outgoing video (e.g. to spectators, so each costs less upload). */
+    private readonly maxVideoKbps?: number,
   ) {
     const pc = new RTCPeerConnection({ iceServers: iceServers() });
     this.pc = pc;
@@ -173,7 +175,14 @@ export class PeerLink {
     if (sender) {
       if (sender.track !== track) await sender.replaceTrack(track);
     } else if (track) {
-      this.senders.set(kind, this.pc.addTrack(track, this.localStream));
+      const sender = this.pc.addTrack(track, this.localStream);
+      this.senders.set(kind, sender);
+      if (kind === 'video' && this.maxVideoKbps) {
+        const params = sender.getParameters();
+        params.encodings = params.encodings?.length ? params.encodings : [{}];
+        for (const e of params.encodings) e.maxBitrate = this.maxVideoKbps * 1000;
+        await sender.setParameters(params).catch(() => undefined);
+      }
     }
   }
 

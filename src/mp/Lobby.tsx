@@ -6,6 +6,7 @@ import type { MatchOptions } from './useMatch';
 
 const SERVER_KEY = 'archived-historia.signal-url';
 const VISIBILITY_KEY = 'archived-historia.room-visibility';
+const SPECTATORS_KEY = 'archived-historia.allow-spectators';
 export const DEFAULT_SERVER: string = (import.meta.env.VITE_SIGNAL_URL as string | undefined) ?? 'ws://localhost:8787/ws';
 export const MAX_ROOM_NAME = 40;
 
@@ -26,6 +27,7 @@ export function Lobby({ onStart, onHome, initialCode = '', notice }: Props) {
   const [code, setCode] = useState(initialCode);
   const [roomName, setRoomName] = useState('');
   const [isPublic, setIsPublic] = useState(() => localStorage.getItem(VISIBILITY_KEY) !== 'private');
+  const [allowSpectators, setAllowSpectators] = useState(() => localStorage.getItem(SPECTATORS_KEY) !== 'no');
   const [server, setServer] = useState(() => localStorage.getItem(SERVER_KEY) || DEFAULT_SERVER);
   const [advanced, setAdvanced] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -81,20 +83,20 @@ export function Lobby({ onStart, onHome, initialCode = '', notice }: Props) {
   const create = (e: FormEvent) => {
     e.preventDefault();
     localStorage.setItem(VISIBILITY_KEY, isPublic ? 'public' : 'private');
-    go({ createCode: generateRoomCode(), publicName: isPublic ? sanitizeName(roomName, MAX_ROOM_NAME) : undefined });
+    localStorage.setItem(SPECTATORS_KEY, allowSpectators ? 'yes' : 'no');
+    go({ createCode: generateRoomCode(), publicName: isPublic ? sanitizeName(roomName, MAX_ROOM_NAME) : undefined, allowSpectators });
   };
 
-  const joinCode = (e: FormEvent) => {
-    e.preventDefault();
+  const joinCode = (spectate: boolean) => {
     const c = normalizeRoomCode(code);
     if (!c) {
       setProblem('Room codes are 12 letters and numbers, like K7QF-M2XD-9PRA.');
       return;
     }
-    go({ joinCode: c });
+    go({ joinCode: c, spectate });
   };
 
-  const joinListed = async (room: PublicRoom) => {
+  const joinListed = async (room: PublicRoom, watch = false) => {
     if (!cleanName) {
       setProblem('Pick a name first.');
       return;
@@ -102,16 +104,20 @@ export function Lobby({ onStart, onHome, initialCode = '', notice }: Props) {
     if (!lobby) return;
     setJoining(room.id);
     setProblem(null);
-    const r = await lobby.claim(room.id);
+    const r = await lobby.claim(room.id, watch);
     setJoining(null);
-    if (r.ok) go({ joinCode: r.code });
+    if (r.ok) go({ joinCode: r.code, spectate: watch });
     else
       setProblem(
         r.reason === 'full'
-          ? 'Someone else just joined that room.'
-          : r.reason === 'gone'
-            ? 'That room has closed.'
-            : "Couldn't reach the matchmaking server.",
+          ? watch
+            ? 'That game already has as many spectators as it allows.'
+            : 'Someone else just joined that room.'
+          : r.reason === 'no-spectators'
+            ? "That game doesn't allow spectators."
+            : r.reason === 'gone'
+              ? 'That room has closed.'
+              : "Couldn't reach the matchmaking server.",
       );
   };
 
@@ -157,20 +163,36 @@ export function Lobby({ onStart, onHome, initialCode = '', notice }: Props) {
               ) : rooms.length === 0 ? (
                 <div className="room-list-empty">
                   {listStatus === 'live' ? 'No open rooms right now.' : 'Loading rooms…'}
-                  {listStatus === 'live' && <small>Create a public room and it shows up here for others.</small>}
+                  {listStatus === 'live' && <small>Create a public room and it shows up here for others. Games that allow spectators show up too.</small>}
                 </div>
               ) : (
                 rooms.map((r) => (
-                  <div key={r.id} className="room-row">
+                  <div key={r.id} className={`room-row${r.open ? ' open' : ' playing'}`}>
                     <div className="room-row-text">
                       <div className="room-row-name">{r.name}</div>
                       <div className="room-row-meta">
-                        {r.host} · {ago(now - r.since)}
+                        {r.open ? (
+                          <>
+                            {r.host} · waiting for a player · {ago(now - r.since)}
+                          </>
+                        ) : (
+                          <>
+                            <span className="room-row-live">In game</span> {r.host} vs {r.guest}
+                          </>
+                        )}
+                        {r.watchers > 0 && <> · {r.watchers} watching</>}
                       </div>
                     </div>
-                    <button type="button" className="primary" disabled={joining !== null} onClick={() => void joinListed(r)}>
-                      {joining === r.id ? 'Joining…' : 'Join'}
-                    </button>
+                    {r.watchable && (
+                      <button type="button" className="watch-btn" disabled={joining !== null} onClick={() => void joinListed(r, true)}>
+                        Watch
+                      </button>
+                    )}
+                    {r.open && (
+                      <button type="button" className="primary" disabled={joining !== null} onClick={() => void joinListed(r)}>
+                        {joining === r.id ? 'Joining…' : 'Join'}
+                      </button>
+                    )}
                   </div>
                 ))
               )}
@@ -198,12 +220,24 @@ export function Lobby({ onStart, onHome, initialCode = '', notice }: Props) {
                   onChange={(e) => setRoomName(e.target.value)}
                 />
               ) : null}
-              <p>{isPublic ? 'Listed under Open rooms for anyone to join. You also get a code to share.' : 'Not listed. You get a code to send to your opponent.'}</p>
+              <label className="check allow-spectators">
+                <input type="checkbox" checked={allowSpectators} onChange={(e) => setAllowSpectators(e.target.checked)} />
+                Allow spectators (up to 4)
+              </label>
+              <p>
+                {isPublic ? 'Listed under Open rooms for anyone to join. You also get a code to share.' : 'Not listed. You get a code to send to your opponent.'}
+              </p>
               <button type="submit" className="primary create-btn">
                 {isPublic ? 'Create public room' : 'Create private room'}
               </button>
             </form>
-            <form className="lobby-box" onSubmit={joinCode}>
+            <form
+              className="lobby-box"
+              onSubmit={(e) => {
+                e.preventDefault();
+                joinCode(false);
+              }}
+            >
               <h2>Join with a code</h2>
               <div className="code-row">
                 <input
@@ -217,6 +251,9 @@ export function Lobby({ onStart, onHome, initialCode = '', notice }: Props) {
                     setProblem(null);
                   }}
                 />
+                <button type="button" className="watch-btn" onClick={() => joinCode(true)} title="Watch this game as a spectator">
+                  Watch
+                </button>
                 <button type="submit" className="primary">
                   Join
                 </button>

@@ -9,11 +9,18 @@ interface Props {
   setMode: (m: DisplayMode) => void;
   p1Name: string;
   p2Name: string;
-  micMuted: boolean;
-  micAvailable: boolean;
-  toggleMic: () => void;
-  camOn: boolean;
-  toggleCam: () => void;
+  /** Mic and camera buttons; left out for spectators. */
+  call?: {
+    micMuted: boolean;
+    micAvailable: boolean;
+    toggleMic: () => void;
+    camOn: boolean;
+    toggleCam: () => void;
+  };
+  /** Who is watching (players see this in the Room menu). */
+  spectators?: string[];
+  /** Label for the volume pop-up. */
+  volumeLabel?: string;
   volume: number;
   setVolume: (v: number) => void;
   code: string | null;
@@ -25,6 +32,8 @@ interface Props {
 
 /** The menu down the left edge: display modes, mic / camera / volume, room info, leave. */
 export function DisplayRail(p: Props) {
+  const call = p.call;
+  const volumeLabel = p.volumeLabel ?? "Opponent's volume";
   const [roomOpen, setRoomOpen] = useState(false);
   const [volOpen, setVolOpen] = useState(false);
 
@@ -56,30 +65,34 @@ export function DisplayRail(p: Props) {
       </div>
 
       <div className="rail-group">
-        <div className="rail-heading">Call</div>
-        <button
-          type="button"
-          className={`rail-btn${p.micMuted ? ' off' : ''}`}
-          onClick={p.toggleMic}
-          disabled={!p.micAvailable}
-          title={p.micAvailable ? (p.micMuted ? 'Unmute microphone (M)' : 'Mute microphone (M)') : 'No microphone'}
-        >
-          <MicIcon off={p.micMuted || !p.micAvailable} />
-          <span>{p.micMuted ? 'Muted' : 'Mic'}</span>
-        </button>
-        <button type="button" className={`rail-btn${p.camOn ? '' : ' off'}`} onClick={p.toggleCam} title={p.camOn ? 'Turn camera off' : 'Turn camera on'}>
-          <CamIcon off={!p.camOn} />
-          <span>{p.camOn ? 'Cam' : 'Cam off'}</span>
-        </button>
+        <div className="rail-heading">{call ? 'Call' : 'Sound'}</div>
+        {call && (
+          <>
+            <button
+              type="button"
+              className={`rail-btn${call.micMuted ? ' off' : ''}`}
+              onClick={call.toggleMic}
+              disabled={!call.micAvailable}
+              title={call.micAvailable ? (call.micMuted ? 'Unmute microphone (M)' : 'Mute microphone (M)') : 'No microphone'}
+            >
+              <MicIcon off={call.micMuted || !call.micAvailable} />
+              <span>{call.micMuted ? 'Muted' : 'Mic'}</span>
+            </button>
+            <button type="button" className={`rail-btn${call.camOn ? '' : ' off'}`} onClick={call.toggleCam} title={call.camOn ? 'Turn camera off' : 'Turn camera on'}>
+              <CamIcon off={!call.camOn} />
+              <span>{call.camOn ? 'Cam' : 'Cam off'}</span>
+            </button>
+          </>
+        )}
         <div className="rail-pop-anchor">
-          <button type="button" className={`rail-btn${volOpen ? ' active' : ''}`} onClick={() => setVolOpen((o) => !o)} title="Opponent's volume">
+          <button type="button" className={`rail-btn${volOpen ? ' active' : ''}`} onClick={() => setVolOpen((o) => !o)} title={volumeLabel}>
             <SpeakerIcon />
             <span>{Math.round(p.volume * 100)}%</span>
           </button>
           {volOpen && (
             <div className="rail-pop">
-              <div className="rail-pop-title">Opponent's volume</div>
-              <input type="range" min={0} max={1} step={0.05} value={p.volume} onChange={(e) => p.setVolume(Number(e.target.value))} aria-label="Opponent's volume" />
+              <div className="rail-pop-title">{volumeLabel}</div>
+              <input type="range" min={0} max={1} step={0.05} value={p.volume} onChange={(e) => p.setVolume(Number(e.target.value))} aria-label={volumeLabel} />
             </div>
           )}
         </div>
@@ -106,6 +119,12 @@ export function DisplayRail(p: Props) {
               <CopyCodeButton code={p.code} />
               <div className="rail-pop-title">Status</div>
               <div>{p.statusText}</div>
+              {p.spectators && (
+                <>
+                  <div className="rail-pop-title">Watching</div>
+                  <div className="watchers">{p.spectators.length ? p.spectators.join(', ') : 'Nobody'}</div>
+                </>
+              )}
             </div>
           )}
         </div>

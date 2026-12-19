@@ -546,3 +546,18 @@ button.primary:hover { filter: brightness(1.08); }
 .overlay .ping-label { fill: #fff; font-size: 13px; font-weight: 700; paint-order: stroke; stroke: #0b0d11; stroke-width: 4px; stroke-linejoin: round; animation: ping-fade 2.6s ease-in forwards; }
 @keyframes ping-wave { from { transform: scale(0.6); opacity: 1; } to { transform: scale(4.2); opacity: 0; } }
 @keyframes ping-fade { 0%, 75% { opacity: 1; } 100% { opacity: 0; } }
+.chat-line.spectator .chat-name { color: #9fb7e8; }
+.chat-tag { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); border: 1px solid #2c3340; border-radius: 4px; padding: 0 4px; }
+
+/* Spectators */
+.watch-count { order: 98; margin-left: auto; display: inline-flex; align-items: center; gap: 5px; color: #9fb7e8; font-size: 13px; white-space: nowrap; }
+.turn-bar .new-game { order: 99; }
+.turn-bar:has(.watch-count) .new-game { margin-left: 10px; }
+.life-frame.readonly button { pointer-events: none; }
+.life-frame.readonly .life-btn, .life-frame.readonly .life-champion.unset { visibility: hidden; }
+.rail-pop .watchers { overflow-wrap: anywhere; }
+.spectate-badge { background: #2a3550; color: #c9d7f5; border-radius: 4px; padding: 1px 7px; font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
+.room-row .watch-btn, .code-row .watch-btn { background: var(--panel-2); border: 1px solid #3a4352; border-radius: 8px; padding: 7px 14px; cursor: pointer; font-weight: 600; color: #c9d7f5; }
+.room-row .watch-btn:hover:not(:disabled), .code-row .watch-btn:hover { border-color: #9fb7e8; }
+.room-row-live { color: #e8908f; font-weight: 700; text-transform: uppercase; font-size: 11px; letter-spacing: 0.05em; margin-right: 2px; }
+.allow-spectators { font-size: 14px; color: var(--text); display: flex; align-items: center; gap: 8px; }

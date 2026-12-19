@@ -95,6 +95,14 @@ Players meet in the **lobby**. Create a **public** room (give it a name, and it'
 - **Sidebar:** the card view, the mic picker and the chat log.
 - **Leaving:** if a player leaves or their app crashes, they can rejoin with the same code. The game state comes back from the host.
 
+### Spectators
+When creating a room, the host can tick **Allow spectators** (on by default; up to 4). Games that allow them are listed in the lobby with a **Watch** button, also while the game is on ("Alice vs Bob"). A private room can be watched with its code: type it under *Join with a code* and press **Watch**.
+- A spectator connects directly to both players. They see both tables, hear both players, and follow the life totals, turns, chat, rolls and pointers. They join with the game as it stands and the recent chat.
+- They can click a card on either table to identify it (the owner's app answers, as for players) and chat. Their messages are marked *watching*.
+- They can't change life or turns, roll, point, or send a camera or microphone.
+- Players see "N watching" in the turn bar (names on hover, and in the Room menu) and a chat line when someone starts or stops watching.
+- Each spectator adds an upload from each player (video is capped at about 1.2 Mbit/s per spectator), and can see both players' IP addresses, as in any direct call.
+
 ### Privacy and encryption
 - Video, voice, chat and game data go **directly** between the two players over WebRTC. They are always encrypted (DTLS-SRTP).
 - The matchmaking server (`server/signal.mjs`) only introduces the players. For a private room it sees a hash of the room code, never the code itself. A public room's code is held by the server so it can hand it to whoever joins from the lobby; the call is still encrypted end to end, and the safety words still show if anyone is in the middle. The connection details it relays are sealed with AES-GCM, using a key derived from the code (PBKDF2). So the server can't read them, and it can't swap them to listen in.
@@ -104,9 +112,9 @@ Players meet in the **lobby**. Create a **public** room (give it a name, and it'
 ### Try it on one PC
 ```sh
 npm run app:mp-test      # matchmaking server + two app windows with fake tables
-npm run test:mp          # the same, driven automatically: ~40 checks (connect, video, voice, chat, scans, turns, rejoin)
+npm run test:mp          # the same, driven automatically: ~75 checks (lobby, connect, video, voice, chat, scans, pointing, spectators, turns, rejoin)
 ```
-`npm run app:mp-test -- --real-camera` gives the first window your webcam.
+`npm run app:mp-test -- --real-camera` gives the first window your webcam. `-- --spectator` adds a third window to watch from.
 
 ### Playing over the internet
 1. Run the matchmaking server somewhere both players can reach. It needs Node 20+ and nothing else:
@@ -124,7 +132,6 @@ On a home network you can run `npm run signal` on one PC. The other player then 
 ### Later
 - Accounts that save your name, an avatar and so on. `src/profile/profile.ts` is where they plug in; today the name is chosen per game.
 - A TURN relay for strict networks. It would also hide IP addresses.
-- Spectators.
 
 ## Tests
 ```sh

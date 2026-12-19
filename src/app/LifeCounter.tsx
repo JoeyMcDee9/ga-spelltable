@@ -14,11 +14,11 @@ interface Props {
  * Each counts up from zero; under them, each player's bar grows from the centre out toward
  * their edge of the screen, reaching it when the damage reaches their champion's life.
  */
-export function LifeCounter({ life, add, greenSide, onChooseChampion }: Props) {
+export function LifeCounter({ life, add, greenSide, onChooseChampion, readOnly }: Props & { readOnly?: boolean }) {
   const frac = (p: PlayerLife) => Math.min(1, p.damage / Math.max(1, p.life));
   const colour = (side: Side) => (side === greenSide ? 'green' : 'red');
   return (
-    <div className="life-frame">
+    <div className={`life-frame${readOnly ? ' readonly' : ''}`}>
       <div className="life-row">
         <PlayerPanel side="left" p={life.left} add={add} colour={colour('left')} onChoose={onChooseChampion} />
         <div className="life-vs">vs</div>
