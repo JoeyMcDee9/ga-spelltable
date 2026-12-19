@@ -68,9 +68,11 @@ function serveDist() {
 
 function lockDownSession() {
   const ses = session.defaultSession;
-  // The only permission the app needs is the camera (and, later, the microphone for 2P).
-  ses.setPermissionRequestHandler((_wc, permission, callback) => callback(permission === 'media'));
-  ses.setPermissionCheckHandler((_wc, permission) => permission === 'media');
+  // Camera and microphone, plus writing to the clipboard (the "Copy code" button). Reading
+  // the clipboard is not allowed.
+  const allowed = new Set(['media', 'clipboard-sanitized-write']);
+  ses.setPermissionRequestHandler((_wc, permission, callback) => callback(allowed.has(permission)));
+  ses.setPermissionCheckHandler((_wc, permission) => allowed.has(permission));
 }
 
 function createWindow(flags) {

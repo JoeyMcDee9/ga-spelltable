@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { CopyCodeButton } from './CopyCodeButton';
 import { MicIcon } from './MicMenu';
 
 export type DisplayMode = 'p1' | 'p2' | 'both' | 'turn';
@@ -24,7 +25,6 @@ interface Props {
 export function DisplayRail(p: Props) {
   const [roomOpen, setRoomOpen] = useState(false);
   const [volOpen, setVolOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
 
   const modes: { id: DisplayMode; label: string; title: string; icon: ReactNode; key: string }[] = [
     { id: 'p1', label: 'Player 1', title: `Focus ${p.p1Name}`, icon: <FocusIcon side="left" />, key: '1' },
@@ -95,18 +95,7 @@ export function DisplayRail(p: Props) {
             <div className="rail-pop room-pop">
               <div className="rail-pop-title">Room code</div>
               <div className="room-code">{p.code}</div>
-              <button
-                type="button"
-                onClick={() => {
-                  if (!p.code) return;
-                  void navigator.clipboard?.writeText(p.code).then(() => {
-                    setCopied(true);
-                    setTimeout(() => setCopied(false), 1500);
-                  });
-                }}
-              >
-                {copied ? 'Copied' : 'Copy code'}
-              </button>
+              <CopyCodeButton code={p.code} />
               <div className="rail-pop-title">Status</div>
               <div>{p.statusText}</div>
             </div>

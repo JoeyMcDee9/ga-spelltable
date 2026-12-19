@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 // npm run test:mp [-- <screenshot folder>]      (MP_BUILT=1 tests the built app in dist/ instead)
 // End-to-end check of multiplayer on one computer. Starts `app:mp-test --debug` (relay, Vite,
 // two windows with fake camera tables) and drives both windows over the DevTools protocol:
@@ -105,6 +106,12 @@ try {
   check(await a.waitFor(`/^[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}$/.test(${text('.banner-code')})`), 'A created a room and shows a code');
   const code = await a.eval(text('.banner-code'));
   await a.shot('1-waiting-for-opponent');
+  await a.click('.status-banner .copy-code');
+  check(await a.waitFor(`document.querySelector('.status-banner .copy-code')?.innerText.includes('Copied')`), 'Copy code button copies the code');
+  if (process.platform === 'win32') {
+    const clip = execFileSync('powershell', ['-NoProfile', '-Command', 'Get-Clipboard'], { encoding: 'utf8' }).trim();
+    check(clip === code, `the clipboard holds the room code ("${clip}")`);
+  }
 
   // B joins with the code.
   await b.eval(`(() => { const i = document.querySelector('.lobby-field input'); i.select(); })()`);

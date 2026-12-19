@@ -12,6 +12,7 @@ import { useMicrophone } from '../camera/useMicrophone';
 import type { Quad } from '../recog/detect/quad';
 import type { Point } from '../recog/geometry';
 import { ChatLog } from './ChatLog';
+import { CopyCodeButton } from './CopyCodeButton';
 import { DisplayRail, type DisplayMode } from './DisplayRail';
 import { nameOf, wire } from './game/gameState';
 import { MatchStage, type TileInfo } from './MatchStage';
@@ -394,14 +395,7 @@ function TurnBar({
 }
 
 function StatusBanner({ status, error, code, theirName, onBack }: { status: MatchStatus; error: string | null; code: string | null; theirName: string; onBack: () => void }) {
-  const [copied, setCopied] = useState(false);
   if (status === 'connected') return null;
-  const copy = () =>
-    code &&
-    void navigator.clipboard?.writeText(code).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    });
   return (
     <div className={`status-banner ${status}`} role="status">
       {status === 'connecting' && <div>Reaching the matchmaking server…</div>}
@@ -409,9 +403,7 @@ function StatusBanner({ status, error, code, theirName, onBack }: { status: Matc
         <>
           <div>Room created. Send this code to your opponent:</div>
           <div className="banner-code">{code}</div>
-          <button type="button" onClick={copy}>
-            {copied ? 'Copied' : 'Copy code'}
-          </button>
+          <CopyCodeButton code={code} />
           <small>Waiting for them to join…</small>
         </>
       )}
