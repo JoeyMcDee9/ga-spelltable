@@ -7,6 +7,7 @@
 //   --debug         remote debugging on ports 9401 / 9402 (used by automated tests)
 //   --fake-mic      both windows get a built-in test microphone (a beep), to check voice
 //   --built         use the built app in dist/ (run `npm run build` first) instead of the dev server
+//   --spectator     a third window, to watch the game as a spectator (debug port 9403)
 import { spawn } from 'node:child_process';
 import electronPath from 'electron';
 import { createServer } from 'vite';
@@ -17,6 +18,7 @@ const realCamera = args.includes('--real-camera');
 const debug = args.includes('--debug');
 const fakeMic = args.includes('--fake-mic');
 const built = args.includes('--built');
+const spectator = args.includes('--spectator');
 
 const signal = await createSignalServer({ port: Number(process.env.PORT) || 8787 });
 console.log(`Signaling relay: ws://localhost:${signal.port}/ws`);
@@ -26,11 +28,12 @@ const url = vite?.resolvedUrls.local[0];
 console.log(vite ? `Vite dev server: ${url}` : 'Using the built app (dist/)');
 
 const tables = ['', '9b5m6rgd6k,0ax9z2kca6,8lbewemhus'];
-const windows = [1, 2].map((n) => {
+const windows = (spectator ? [1, 2, 3] : [1, 2]).map((n) => {
   const flags = ['.', '--mp', `--multi=${n}`];
-  if (!(realCamera && n === 1)) flags.push(tables[n - 1] ? `--testtable=${tables[n - 1]}` : '--testtable');
+  // Window 3 is the spectator: no camera or microphone needed.
+  if (n < 3 && !(realCamera && n === 1)) flags.push(tables[n - 1] ? `--testtable=${tables[n - 1]}` : '--testtable');
   if (debug) flags.push(`--remote-debugging-port=${9400 + n}`);
-  if (fakeMic) flags.push('--fake-mic');
+  if (fakeMic && n < 3) flags.push('--fake-mic');
   const env = { ...process.env };
   if (url) env.VITE_DEV_SERVER_URL = url;
   else delete env.VITE_DEV_SERVER_URL;

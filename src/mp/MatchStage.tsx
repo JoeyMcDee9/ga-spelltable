@@ -16,8 +16,8 @@ export interface TileInfo {
   outline: ScanOutline | null;
   scanning: Point | null;
   onPick: (video: HTMLVideoElement, point: Point) => void;
-  /** Right-click: point at a spot (video frame pixels). */
-  onPoint: (video: HTMLVideoElement, point: Point) => void;
+  /** Right-click: point at a spot (video frame pixels). Left out where you can't point (spectators). */
+  onPoint?: (video: HTMLVideoElement, point: Point) => void;
   /** "Look here" markers on this table. */
   markers: StageMarker[];
   videoRef?: MutableRefObject<HTMLVideoElement | null>;

@@ -75,7 +75,7 @@ describe('peer message validation', () => {
   it('rejects malformed, oversized or hostile messages', () => {
     expect(parseMessage('{nope')).toBeNull();
     expect(parseMessage(42)).toBeNull();
-    expect(parseMessage('x'.repeat(20000))).toBeNull();
+    expect(parseMessage('x'.repeat(70000))).toBeNull();
     expect(ok({ t: 'unknown' })).toBeNull();
     expect(ok({ t: 'hello', v: 1, name: '​  ' })).toBeNull();
     expect(ok({ t: 'chat', id: 'abc123', text: '   ' })).toBeNull();
@@ -141,5 +141,31 @@ describe('dice and random numbers', () => {
     const firsts = new Array(5).fill(0);
     for (let i = 0; i < 5000; i++) firsts[drawNumbers(2, 5)[0] - 1]++;
     for (const c of firsts) expect(c).toBeGreaterThan(850); // ~1000 each
+  });
+});
+
+describe('spectator messages', () => {
+  const ok = (m: unknown) => parseMessage(JSON.stringify(m));
+  it('accepts spectator chat and a chat backlog, cleaned', () => {
+    expect(ok({ t: 'specChat', id: 'abc123', name: ' Carol ', text: ' nice ' })).toEqual({ t: 'specChat', id: 'abc123', name: 'Carol', text: 'nice' });
+    const b = ok({
+      t: 'backlog',
+      lines: [
+        { id: 'l1', from: 'host', text: 'hi' },
+        { id: 'l2', from: 'spectator', name: 'Carol', text: 'hello' },
+        { id: 'l3', from: 'guest', text: 'rolled a D20', roll: { kind: 'die', max: 20, results: [7] } },
+        { id: 'l4', from: 'system', text: 'Turn 2: Bob.' },
+      ],
+    });
+    expect(b?.t === 'backlog' && b.lines.map((l) => l.id)).toEqual(['l1', 'l2', 'l3', 'l4']);
+  });
+  it('rejects bad backlogs and nameless spectator chat', () => {
+    expect(ok({ t: 'specChat', id: 'abc123', name: '  ', text: 'hi' })).toBeNull();
+    expect(ok({ t: 'backlog', lines: [{ id: 'l1', from: 'admin', text: 'hi' }] })).toBeNull();
+    expect(ok({ t: 'backlog', lines: [{ id: 'l1', from: 'host', text: 'x', roll: { kind: 'die', max: 20, results: [21] } }] })).toBeNull();
+    expect(ok({ t: 'backlog', lines: new Array(81).fill({ id: 'l1', from: 'host', text: 'x' }) })).toBeNull();
+    // A spectator line with no name is dropped, not trusted.
+    const b = ok({ t: 'backlog', lines: [{ id: 'l1', from: 'spectator', text: 'hi' }] });
+    expect(b?.t === 'backlog' && b.lines).toEqual([]);
   });
 });

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { nameOf, type GameState } from './game/gameState';
+import { nameOf, type ChatLine, type GameState } from './game/gameState';
 import { DiceMenu, DieIcon } from './DiceMenu';
 import { MAX_CHAT, type Role, type Roll } from './protocol';
 
@@ -8,13 +8,18 @@ interface Props {
   me: Role | null;
   connected: boolean;
   onSend: (text: string) => void;
-  onRoll: (kind: Roll['kind'], max: number, count?: number) => void;
+  /** Dice menu; left out for spectators. */
+  onRoll?: (kind: Roll['kind'], max: number, count?: number) => void;
+  /** Spectators: our own name, to mark our lines. */
+  myName?: string;
 }
 
 const time = (at: number) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
 /** Text chat between the two players, with system lines (joins, turns, new game). */
-export function ChatLog({ game, me, connected, onSend, onRoll }: Props) {
+export function ChatLog({ game, me, connected, onSend, onRoll, myName }: Props) {
+  const who = (l: ChatLine) => (l.from === 'spectator' ? (l.name ?? 'Spectator') : l.from === 'system' ? '' : nameOf(game, l.from));
+  const mine = (l: ChatLine) => (l.from === 'spectator' ? !!myName && l.name === myName && me === null : l.from === me);
   const [text, setText] = useState('');
   const list = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
@@ -52,14 +57,15 @@ export function ChatLog({ game, me, connected, onSend, onRoll }: Props) {
             <div key={l.id} className={`chat-line roll ${l.from}`}>
               <DieIcon />
               <span className="roll-text">
-                <span className="chat-name">{l.from === me ? 'You' : nameOf(game, l.from)}</span> {l.text}
+                <span className="chat-name">{mine(l) ? 'You' : who(l)}</span> {l.text}
               </span>
               <span className={`roll-result${l.roll.results.length > 1 ? ' many' : ''}`}>{l.roll.results.map((n) => n.toLocaleString()).join(', ')}</span>
             </div>
           ) : (
-            <div key={l.id} className={`chat-line ${l.from === me ? 'mine' : 'theirs'} ${l.from}`}>
+            <div key={l.id} className={`chat-line ${mine(l) ? 'mine' : 'theirs'} ${l.from}`}>
               <span className="chat-meta">
-                <span className="chat-name">{nameOf(game, l.from)}</span>
+                <span className="chat-name">{who(l)}</span>
+                {l.from === 'spectator' && <span className="chat-tag">watching</span>}
                 <span className="chat-time">{time(l.at)}</span>
               </span>
               <span className="chat-text">{l.text}</span>
@@ -76,7 +82,7 @@ export function ChatLog({ game, me, connected, onSend, onRoll }: Props) {
           disabled={!connected}
           onChange={(e) => setText(e.target.value)}
         />
-        <DiceMenu disabled={!connected} onRoll={onRoll} />
+        {onRoll && <DiceMenu disabled={!connected} onRoll={onRoll} />}
         <button type="submit" disabled={!connected || !text.trim()}>
           Send
         </button>

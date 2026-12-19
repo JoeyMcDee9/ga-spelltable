@@ -1,6 +1,7 @@
 /**
  * Client for the signaling relay (server/signal.mjs). Joins the room named by the hashed
- * room code and passes sealed (end-to-end encrypted) messages to and from the other player.
+ * room code and passes sealed (end-to-end encrypted) messages to and from the others in it.
+ * Everyone has a peer id (pid), kept across reconnects; messages are addressed by pid.
  *
  * Only needed to set up or repair the WebRTC connection: once the players are connected,
  * losing the relay doesn't drop the call. If the socket closes unexpectedly it reconnects
@@ -9,14 +10,20 @@
 import type { Role } from '../protocol';
 import { open, seal, type RoomKeys } from './crypto';
 
-export type SignalError = 'full' | 'no-room' | 'taken' | 'unreachable' | 'expired' | 'bad-request' | 'rate-limit';
+export type SignalError = 'full' | 'no-room' | 'taken' | 'no-spectators' | 'unreachable' | 'expired' | 'bad-request' | 'rate-limit';
+export type MemberRole = Role | 'spectator';
+export interface Member {
+  pid: string;
+  role: MemberRole;
+}
 
 export interface SignalHandlers {
-  onJoined: (role: Role, peers: number) => void;
-  onPeerJoined: () => void;
-  onPeerLeft: () => void;
-  /** A decrypted message from the other player. Handled one at a time, in order. */
-  onMessage: (msg: unknown) => void | Promise<void>;
+  /** In the room. `members` is everyone else there. */
+  onJoined: (role: MemberRole, members: Member[]) => void;
+  onPeerJoined: (m: Member) => void;
+  onPeerLeft: (m: Member) => void;
+  /** A decrypted message from someone in the room. Handled one at a time, in order. */
+  onMessage: (msg: unknown, from: string) => void | Promise<void>;
   onError: (reason: SignalError) => void;
   /** The relay connection dropped and is being retried (the call itself may be fine). */
   onRelayLost?: () => void;
@@ -30,13 +37,37 @@ export interface RoomListing {
   code: string;
 }
 
+export interface JoinOptions {
+  /** Create the room (as host). */
+  create: boolean;
+  /** Join as a spectator. */
+  spectate?: boolean;
+  /** Creating: let spectators in. */
+  allowSpectators?: boolean;
+  /** Our display name (the lobby shows it for public rooms). */
+  name?: string;
+  listing?: RoomListing;
+}
+
+const isRole = (r: unknown): r is MemberRole => r === 'host' || r === 'guest' || r === 'spectator';
+const asMember = (v: unknown): Member | null => {
+  const m = v as { pid?: unknown; role?: unknown } | null;
+  return m && typeof m.pid === 'string' && isRole(m.role) ? { pid: m.pid, role: m.role } : null;
+};
+
+/** A random peer id for this app session. */
+export function newPeerId(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => (b % 36).toString(36)).join('');
+}
+
 export class SignalingClient {
   private ws: WebSocket | null = null;
   private inbox: Promise<void> = Promise.resolve();
   private outbox: Promise<void> = Promise.resolve();
   private closed = false;
   private everJoined = false;
-  private role: Role | null = null;
+  private role: MemberRole | null = null;
+  readonly pid = newPeerId();
   private retries = 0;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   /** Create the room on the next join (first join as host, or a host whose room vanished). */
@@ -45,11 +76,10 @@ export class SignalingClient {
   constructor(
     private readonly url: string,
     private readonly keys: RoomKeys,
-    create: boolean,
+    private readonly opts: JoinOptions,
     private readonly h: SignalHandlers,
-    private readonly listing?: RoomListing,
   ) {
-    this.createNext = create;
+    this.createNext = opts.create;
   }
 
   connect(): void {
@@ -62,34 +92,50 @@ export class SignalingClient {
       return;
     }
     this.ws = ws;
-    ws.onopen = () => ws.send(JSON.stringify({ t: 'join', room: this.keys.roomId, create: this.createNext, listing: this.listing }));
+    ws.onopen = () =>
+      ws.send(
+        JSON.stringify({
+          t: 'join',
+          room: this.keys.roomId,
+          pid: this.pid,
+          create: this.createNext,
+          spectate: this.opts.spectate === true,
+          allowSpectators: this.opts.allowSpectators === true,
+          name: this.opts.name,
+          listing: this.opts.listing,
+        }),
+      );
     ws.onmessage = (ev) => {
-      let msg: { t?: string; role?: Role; peers?: number; data?: unknown; reason?: SignalError };
+      let msg: { t?: string; role?: unknown; pid?: unknown; from?: unknown; members?: unknown; data?: unknown; reason?: SignalError };
       try {
         msg = JSON.parse(String(ev.data));
       } catch {
         return;
       }
       switch (msg.t) {
-        case 'joined':
+        case 'joined': {
+          if (!isRole(msg.role)) break;
           this.everJoined = true;
           this.createNext = false;
           this.retries = 0;
-          this.role = msg.role ?? null;
-          this.h.onJoined(msg.role === 'host' ? 'host' : 'guest', msg.peers ?? 1);
+          this.role = msg.role;
+          const members = Array.isArray(msg.members) ? msg.members.map(asMember).filter((m): m is Member => !!m) : [];
+          this.h.onJoined(msg.role, members);
           break;
+        }
         case 'peer-joined':
-          this.h.onPeerJoined();
+        case 'peer-left': {
+          const m = asMember(msg);
+          if (m) (msg.t === 'peer-joined' ? this.h.onPeerJoined : this.h.onPeerLeft)(m);
           break;
-        case 'peer-left':
-          this.h.onPeerLeft();
-          break;
+        }
         case 'relay': {
           const data = msg.data;
-          if (typeof data !== 'string') break;
+          const from = msg.from;
+          if (typeof data !== 'string' || typeof from !== 'string') break;
           this.inbox = this.inbox.then(async () => {
             const value = await open(this.keys, data);
-            if (value !== null) await this.h.onMessage(value);
+            if (value !== null) await this.h.onMessage(value, from);
           }).catch((err) => console.warn('signaling message failed', err));
           break;
         }
@@ -114,8 +160,9 @@ export class SignalingClient {
           break;
       }
     };
-    ws.onclose = () => {
+    ws.onclose = (ev) => {
       if (this.closed) return;
+      if (ev.code === 4001) return; // replaced by our own newer connection
       if (!this.everJoined) {
         this.closed = true;
         this.h.onError('unreachable');
@@ -127,11 +174,11 @@ export class SignalingClient {
     };
   }
 
-  /** Seal and send a message to the other player (dropped if nobody else is in the room). */
-  send(value: unknown): void {
+  /** Seal and send a message to one person in the room (dropped if they aren't there). */
+  send(value: unknown, to: string): void {
     this.outbox = this.outbox.then(async () => {
       const data = await seal(this.keys, value);
-      if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ t: 'relay', data }));
+      if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ t: 'relay', to, data }));
     }).catch((err) => console.warn('signaling send failed', err));
   }
 
