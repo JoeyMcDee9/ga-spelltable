@@ -30,7 +30,7 @@ export function DisplayRail(p: Props) {
     { id: 'p1', label: 'Player 1', title: `Focus ${p.p1Name}`, icon: <FocusIcon side="left" />, key: '1' },
     { id: 'p2', label: 'Player 2', title: `Focus ${p.p2Name}`, icon: <FocusIcon side="right" />, key: '2' },
     { id: 'both', label: 'Both', title: 'Both tables equally', icon: <BothIcon />, key: '3' },
-    { id: 'turn', label: 'Turn', title: 'Focus whoever has the turn', icon: <TurnIcon />, key: '4' },
+    { id: 'turn', label: 'Turn Player', title: 'Focus whoever has the turn', icon: <TurnIcon />, key: '4' },
   ];
 
   return (

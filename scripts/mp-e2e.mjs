@@ -159,14 +159,14 @@ try {
   const d20 = Number(ra.split('=')[1]);
   check(ra === rb && d20 >= 1 && d20 <= 20, `both see the same D20 result (${d20})`);
   await a.click('.dice-btn');
-  await a.eval(`(() => { const i = document.querySelector('.dice-rng input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, '50'); i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await a.eval(`(() => { const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; for (const [sel, v] of [['.rng-count', '3'], ['.rng-max', '50']]) { const i = document.querySelector(sel); set.call(i, v); i.dispatchEvent(new Event('input', { bubbles: true })); } })()`);
   await sleep(100);
-  await a.click('.dice-rng button');
+  await a.click('.dice-pick');
   await sleep(300);
   await a.shot('2-after-pick');
-  check(await b.waitFor(`${rollLine}.startsWith('picked a number from 1 to 50=')`), "A's random number (1 to 50) shows in B's chat");
-  const pick = Number((await b.eval(rollLine)).split('=')[1]);
-  check(pick >= 1 && pick <= 50 && (await a.eval(rollLine)) === (await b.eval(rollLine)), `both see the same random number (${pick})`);
+  check(await b.waitFor(`${rollLine}.startsWith('picked 3 numbers from 1 to 50=')`), "A's 3 numbers from 1 to 50 show in B's chat");
+  const picked = (await b.eval(rollLine)).split('=')[1].split(', ').map(Number);
+  check(picked.length === 3 && new Set(picked).size === 3 && picked.every((v) => v >= 1 && v <= 50) && (await a.eval(rollLine)) === (await b.eval(rollLine)), `both see the same 3 different numbers (${picked.join(', ')})`);
 
   // Chat both ways.
   await b.type('.chat-form input', 'hello from Bob');

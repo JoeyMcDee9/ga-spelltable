@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DICE, parseMessage, randomInt } from '../protocol';
+import { DICE, drawNumbers, parseMessage, randomInt } from '../protocol';
 import { gameReducer, initialGame, nextTurn, type GameState } from './gameState';
 
 const named = (): GameState => gameReducer(initialGame('host', 'Alice'), { type: 'name', who: 'guest', name: 'Bob' });
@@ -94,17 +94,20 @@ describe('peer message validation', () => {
 
 describe('dice and random numbers', () => {
   const roll = (r: unknown) => parseMessage(JSON.stringify({ t: 'roll', id: 'abc123', roll: r }));
-  it('accepts real dice and picks', () => {
-    for (const d of DICE) expect(roll({ kind: 'die', max: d, result: d })).not.toBeNull();
-    expect(roll({ kind: 'number', max: 50, result: 1 })).toEqual({ t: 'roll', id: 'abc123', roll: { kind: 'number', max: 50, result: 1 } });
+  it('accepts real dice and draws', () => {
+    for (const d of DICE) expect(roll({ kind: 'die', max: d, results: [d] })).not.toBeNull();
+    expect(roll({ kind: 'number', max: 50, results: [7, 1, 50] })).toEqual({ t: 'roll', id: 'abc123', roll: { kind: 'number', max: 50, results: [7, 1, 50] } });
   });
-  it('rejects impossible results and odd dice', () => {
-    expect(roll({ kind: 'die', max: 20, result: 21 })).toBeNull();
-    expect(roll({ kind: 'die', max: 20, result: 0 })).toBeNull();
-    expect(roll({ kind: 'die', max: 7, result: 3 })).toBeNull();
-    expect(roll({ kind: 'number', max: 1, result: 1 })).toBeNull();
-    expect(roll({ kind: 'number', max: 10, result: 2.5 })).toBeNull();
-    expect(roll({ kind: 'coin', max: 2, result: 1 })).toBeNull();
+  it('rejects impossible results, repeats and odd dice', () => {
+    expect(roll({ kind: 'die', max: 20, results: [21] })).toBeNull();
+    expect(roll({ kind: 'die', max: 20, results: [0] })).toBeNull();
+    expect(roll({ kind: 'die', max: 20, results: [3, 4] })).toBeNull();
+    expect(roll({ kind: 'die', max: 7, results: [3] })).toBeNull();
+    expect(roll({ kind: 'number', max: 10, results: [2.5] })).toBeNull();
+    expect(roll({ kind: 'number', max: 10, results: [4, 4] })).toBeNull();
+    expect(roll({ kind: 'number', max: 2, results: [1, 2, 3] })).toBeNull();
+    expect(roll({ kind: 'number', max: 10, results: [] })).toBeNull();
+    expect(roll({ kind: 'coin', max: 2, results: [1] })).toBeNull();
   });
   it('randomInt stays in range and covers it', () => {
     const seen = new Set<number>();
@@ -115,5 +118,20 @@ describe('dice and random numbers', () => {
       seen.add(v);
     }
     expect(seen.size).toBe(6);
+  });
+  it('drawNumbers never repeats and stays in range', () => {
+    for (let i = 0; i < 200; i++) {
+      const d = drawNumbers(5, 8);
+      expect(d).toHaveLength(5);
+      expect(new Set(d).size).toBe(5);
+      expect(d.every((v) => v >= 1 && v <= 8)).toBe(true);
+    }
+    expect(drawNumbers(10, 10).sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    expect(drawNumbers(3, 1_000_000)).toHaveLength(3);
+  });
+  it('drawNumbers is fair: each number equally likely to come first', () => {
+    const firsts = new Array(5).fill(0);
+    for (let i = 0; i < 5000; i++) firsts[drawNumbers(2, 5)[0] - 1]++;
+    for (const c of firsts) expect(c).toBeGreaterThan(850); // ~1000 each
   });
 });

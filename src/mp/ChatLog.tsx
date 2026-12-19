@@ -8,7 +8,7 @@ interface Props {
   me: Role | null;
   connected: boolean;
   onSend: (text: string) => void;
-  onRoll: (kind: Roll['kind'], max: number) => void;
+  onRoll: (kind: Roll['kind'], max: number, count?: number) => void;
 }
 
 const time = (at: number) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -54,7 +54,7 @@ export function ChatLog({ game, me, connected, onSend, onRoll }: Props) {
               <span className="roll-text">
                 <span className="chat-name">{l.from === me ? 'You' : nameOf(game, l.from)}</span> {l.text}
               </span>
-              <span className="roll-result">{l.roll.result.toLocaleString()}</span>
+              <span className={`roll-result${l.roll.results.length > 1 ? ' many' : ''}`}>{l.roll.results.map((n) => n.toLocaleString()).join(', ')}</span>
             </div>
           ) : (
             <div key={l.id} className={`chat-line ${l.from === me ? 'mine' : 'theirs'} ${l.from}`}>

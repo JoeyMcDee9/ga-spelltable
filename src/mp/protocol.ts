@@ -16,12 +16,17 @@ export const MAX_CHAT = 500;
 export const DICE = [4, 6, 8, 10, 12, 20] as const;
 /** Highest number the random-number picker allows. */
 export const MAX_PICK = 1_000_000;
+/** Most numbers one pick can draw. */
+export const MAX_PICK_COUNT = 100;
 
-/** A die roll or a random pick from 1..max, made by the sender and shown in both chat logs. */
+/**
+ * A die roll, or a draw of several different numbers from 1..max, made by the sender and
+ * shown in both chat logs. `results` is in draw order; a die has exactly one.
+ */
 export interface Roll {
   kind: 'die' | 'number';
   max: number;
-  result: number;
+  results: number[];
 }
 const MAX_RAW = 16 * 1024;
 const MAX_DAMAGE = 999;
@@ -115,9 +120,13 @@ export function parseMessage(raw: unknown): PeerMessage | null {
     case 'roll': {
       const r = m.roll;
       if (!isId(m.id) || !isObj(r)) return null;
-      const okMax = r.kind === 'die' ? (DICE as readonly number[]).includes(r.max as number) : r.kind === 'number' && isInt(r.max, 2, MAX_PICK);
-      if (!okMax || !isInt(r.result, 1, r.max as number)) return null;
-      return { t: 'roll', id: m.id, roll: { kind: r.kind as Roll['kind'], max: r.max as number, result: r.result as number } };
+      const okMax = r.kind === 'die' ? (DICE as readonly number[]).includes(r.max as number) : r.kind === 'number' && isInt(r.max, 1, MAX_PICK);
+      if (!okMax || !Array.isArray(r.results)) return null;
+      const max = r.max as number;
+      const results = r.results as unknown[];
+      const okCount = r.kind === 'die' ? results.length === 1 : results.length >= 1 && results.length <= Math.min(MAX_PICK_COUNT, max);
+      if (!okCount || !results.every((v) => isInt(v, 1, max)) || new Set(results).size !== results.length) return null;
+      return { t: 'roll', id: m.id, roll: { kind: r.kind as Roll['kind'], max, results: results as number[] } };
     }
     case 'media':
       return typeof m.cam === 'boolean' && typeof m.mic === 'boolean' ? { t: 'media', cam: m.cam, mic: m.mic } : null;
@@ -162,6 +171,25 @@ export function randomInt(max: number): number {
   }
 }
 
+/**
+ * Draw `count` different numbers from 1..max: roll one from the pool, take it out of the
+ * pool, roll again from what's left. (A partial Fisher–Yates shuffle; the pool is kept as a
+ * sparse map so a pool of a million doesn't need a million-entry array.)
+ */
+export function drawNumbers(count: number, max: number): number[] {
+  const moved = new Map<number, number>(); // pool position → number now there, if not its own
+  const at = (i: number) => moved.get(i) ?? i;
+  const out: number[] = [];
+  for (let left = max; out.length < count && left > 0; left--) {
+    const i = randomInt(left); // a position in the remaining pool 1..left
+    out.push(at(i));
+    moved.set(i, at(left)); // fill the gap with the pool's last number; the pool shrinks by one
+  }
+  return out;
+}
+
 export function describeRoll(r: Roll): string {
-  return r.kind === 'die' ? `rolled a D${r.max}` : `picked a number from 1 to ${r.max.toLocaleString()}`;
+  if (r.kind === 'die') return `rolled a D${r.max}`;
+  const n = r.results.length;
+  return n === 1 ? `picked a number from 1 to ${r.max.toLocaleString()}` : `picked ${n} numbers from 1 to ${r.max.toLocaleString()}`;
 }

@@ -9,7 +9,7 @@ import { deriveRoom } from './net/crypto';
 import { isSignalPayload, PeerLink, type LinkState } from './net/peer';
 import { normalizeRoomCode } from './net/roomCode';
 import { SignalingClient, type SignalError } from './net/signaling';
-import { describeRoll, newMessageId, otherRole, parseMessage, PROTOCOL_VERSION, randomInt, type PeerMessage, type PlayerWire, type Role, type Roll } from './protocol';
+import { describeRoll, newMessageId, otherRole, parseMessage, PROTOCOL_VERSION, drawNumbers, type PeerMessage, type PlayerWire, type Role, type Roll } from './protocol';
 
 export type MatchStatus =
   /** Deriving keys / reaching the relay. */
@@ -317,12 +317,12 @@ export function useMatch(opts: MatchOptions) {
     },
     [apply],
   );
-  /** Roll a die (max = sides) or pick a random number from 1..max; both players see the result. */
+  /** Roll a die (max = sides), or draw `count` different numbers from 1..max; both players see the result. */
   const roll = useCallback(
-    (kind: Roll['kind'], max: number) => {
+    (kind: Roll['kind'], max: number, count = 1) => {
       const me = roleRef.current;
       if (!me) return;
-      const r: Roll = { kind, max, result: randomInt(max) };
+      const r: Roll = { kind, max, results: drawNumbers(kind === 'die' ? 1 : count, max) };
       const id = newMessageId();
       apply({ type: 'chat', line: { id, from: me, text: describeRoll(r), at: Date.now(), roll: r } }, { t: 'roll', id, roll: r });
     },
