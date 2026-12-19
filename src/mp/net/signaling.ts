@@ -1,0 +1,135 @@
+/**
+ * Client for the signaling relay (server/signal.mjs). Joins the room named by the hashed
+ * room code and passes sealed (end-to-end encrypted) messages to and from the other player.
+ *
+ * Only needed to set up or repair the WebRTC connection: once the players are connected,
+ * losing the relay doesn't drop the call. If the socket closes unexpectedly it reconnects
+ * and rejoins on its own.
+ */
+import type { Role } from '../protocol';
+import { open, seal, type RoomKeys } from './crypto';
+
+export type SignalError = 'full' | 'no-room' | 'taken' | 'unreachable' | 'expired' | 'bad-request' | 'rate-limit';
+
+export interface SignalHandlers {
+  onJoined: (role: Role, peers: number) => void;
+  onPeerJoined: () => void;
+  onPeerLeft: () => void;
+  /** A decrypted message from the other player. Handled one at a time, in order. */
+  onMessage: (msg: unknown) => void | Promise<void>;
+  onError: (reason: SignalError) => void;
+  /** The relay connection dropped and is being retried (the call itself may be fine). */
+  onRelayLost?: () => void;
+}
+
+export class SignalingClient {
+  private ws: WebSocket | null = null;
+  private inbox: Promise<void> = Promise.resolve();
+  private outbox: Promise<void> = Promise.resolve();
+  private closed = false;
+  private everJoined = false;
+  private role: Role | null = null;
+  private retries = 0;
+  private retryTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Create the room on the next join (first join as host, or a host whose room vanished). */
+  private createNext: boolean;
+
+  constructor(
+    private readonly url: string,
+    private readonly keys: RoomKeys,
+    create: boolean,
+    private readonly h: SignalHandlers,
+  ) {
+    this.createNext = create;
+  }
+
+  connect(): void {
+    if (this.closed) return;
+    let ws: WebSocket;
+    try {
+      ws = new WebSocket(this.url);
+    } catch {
+      this.h.onError('unreachable');
+      return;
+    }
+    this.ws = ws;
+    ws.onopen = () => ws.send(JSON.stringify({ t: 'join', room: this.keys.roomId, create: this.createNext }));
+    ws.onmessage = (ev) => {
+      let msg: { t?: string; role?: Role; peers?: number; data?: unknown; reason?: SignalError };
+      try {
+        msg = JSON.parse(String(ev.data));
+      } catch {
+        return;
+      }
+      switch (msg.t) {
+        case 'joined':
+          this.everJoined = true;
+          this.createNext = false;
+          this.retries = 0;
+          this.role = msg.role ?? null;
+          this.h.onJoined(msg.role === 'host' ? 'host' : 'guest', msg.peers ?? 1);
+          break;
+        case 'peer-joined':
+          this.h.onPeerJoined();
+          break;
+        case 'peer-left':
+          this.h.onPeerLeft();
+          break;
+        case 'relay': {
+          const data = msg.data;
+          if (typeof data !== 'string') break;
+          this.inbox = this.inbox.then(async () => {
+            const value = await open(this.keys, data);
+            if (value !== null) await this.h.onMessage(value);
+          }).catch((err) => console.warn('signaling message failed', err));
+          break;
+        }
+        case 'error':
+          // A host whose room vanished while reconnecting makes it again.
+          if (msg.reason === 'no-room' && this.everJoined) {
+            ws.onclose = null;
+            ws.close();
+            if (this.role === 'host') {
+              // Our room vanished while we were away (e.g. the server restarted): make it again.
+              this.createNext = true;
+              this.connect();
+            } else {
+              // The host hasn't made it again yet: keep trying.
+              this.h.onRelayLost?.();
+              this.retryTimer = setTimeout(() => this.connect(), Math.min(15000, 1000 * 2 ** this.retries++));
+            }
+            return;
+          }
+          this.closed = true;
+          this.h.onError(msg.reason ?? 'bad-request');
+          break;
+      }
+    };
+    ws.onclose = () => {
+      if (this.closed) return;
+      if (!this.everJoined) {
+        this.closed = true;
+        this.h.onError('unreachable');
+        return;
+      }
+      this.h.onRelayLost?.();
+      const delay = Math.min(15000, 500 * 2 ** this.retries++);
+      this.retryTimer = setTimeout(() => this.connect(), delay);
+    };
+  }
+
+  /** Seal and send a message to the other player (dropped if nobody else is in the room). */
+  send(value: unknown): void {
+    this.outbox = this.outbox.then(async () => {
+      const data = await seal(this.keys, value);
+      if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ t: 'relay', data }));
+    }).catch((err) => console.warn('signaling send failed', err));
+  }
+
+  close(): void {
+    this.closed = true;
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+    this.ws?.close();
+    this.ws = null;
+  }
+}

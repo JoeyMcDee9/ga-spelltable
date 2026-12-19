@@ -2,7 +2,9 @@
 
 A SpellTable-style webcam view for **Grand Archive**. Click a card on the live camera and it is identified. Its art, stats and rules text appear in the sidebar, and you can click a keyword in the text to see its definition. Capture the window in OBS and stream it to Discord.
 
-v1 handles your own camera only. A two-player version is planned later.
+The app opens on a menu with two modes:
+- **Stream** (for Discord / OBS): your own camera, as in v1 (git tag `discord-v1`).
+- **Multiplayer**: two players over the internet with both cameras, voice, text chat, a shared life counter and turns. See [Multiplayer](#multiplayer).
 
 ## Run it
 
@@ -85,6 +87,45 @@ npm run sync-data            # copies from ../ga-scanner/public/index
 
 These mechanics are known to be missing because no reminder text was found for them: Kindle, Deluge, Harmonize, Upkeep, Cardistry, Equestrian, Balance, Elysian Aura, On Premiere.
 
+## Multiplayer
+Two players join a room with a code, such as `K7QF-M2XD-9PRA`. Each sees both tables and can click a card on either one to identify it. When you click your opponent's table, their app identifies the card from its own full-resolution camera, so it works even when the video arrives blurry. If no answer comes back in 4 seconds, the received video is used instead.
+
+- **Left rail:** view modes are Focus P1, Focus P2, Both and Turn player (keys `1` to `4`). It also has mic, camera and opponent volume, the room code with the safety words, and Leave.
+- **Top:** a shared life counter. Each player picks their own champion, and either player can change either total, as at a real table. The host chooses who goes first. **End turn** (`E`) passes the turn.
+- **Sidebar:** the card view, the mic picker and the chat log.
+- **Leaving:** if a player leaves or their app crashes, they can rejoin with the same code. The game state comes back from the host.
+
+### Privacy and encryption
+- Video, voice, chat and game data go **directly** between the two players over WebRTC. They are always encrypted (DTLS-SRTP).
+- The matchmaking server (`server/signal.mjs`) only introduces the players. It sees a hash of the room code, never the code itself. The connection details it relays are sealed with AES-GCM, using a key derived from the code (PBKDF2). So the server can't read them, and it can't swap them to listen in.
+- **Safety words** (Room button): four words made from both connections' encryption fingerprints. If they match on both screens when you read them out, nobody is in the middle.
+- In a direct call each player can see the other's IP address, as with any P2P call.
+
+### Try it on one PC
+```sh
+npm run app:mp-test      # matchmaking server + two app windows with fake tables
+npm run test:mp          # the same, driven automatically: ~40 checks (connect, video, voice, chat, scans, turns, rejoin)
+```
+`npm run app:mp-test -- --real-camera` gives the first window your webcam.
+
+### Playing over the internet
+1. Run the matchmaking server somewhere both players can reach. It needs Node 20+ and nothing else:
+   ```sh
+   cd server && npm install && npm start      # port 8787 (PORT=...), WebSocket at /ws, health at /health
+   ```
+   Or use the Dockerfile in `server/`. On Fly.io, for example, run `fly launch` in `server/`; the internal port is 8787. Serve it over HTTPS so the address is `wss://`.
+2. Point the app at it, in either of two ways:
+   - Build with `VITE_SIGNAL_URL=wss://your-server/ws`.
+   - Or each player enters the address under **Advanced** in the multiplayer lobby. It is remembered.
+3. Optional: `VITE_ICE_SERVERS` takes a JSON list of extra STUN/TURN servers, used when two players' networks block direct calls. Google's public STUN is built in.
+
+On a home network you can run `npm run signal` on one PC. The other player then uses `ws://<that PC's IP>:8787/ws` under Advanced. For a game over the internet, port-forward it or deploy it as above.
+
+### Later
+- Accounts that save your name, an avatar and so on. `src/profile/profile.ts` is where they plug in; today the name is chosen per game.
+- A TURN relay for strict networks. It would also hide IP addresses.
+- Spectators.
+
 ## Tests
 ```sh
 npm test
@@ -93,6 +134,7 @@ npm test
 - **Click-to-locate tests** on a synthetic table.
 - **An end-to-end test**: real card images on a 1280×720 table (cards 100–220 px tall, including sideways and upside-down ones). Each is clicked and must be identified. It needs ga-scanner's image cache at `C:/dev/ga-scanner/cache/images` and is skipped without it.
 - **Keyword tokenizer tests.**
+- **Multiplayer:** room-code crypto, the matchmaking server's room rules and the shared game state. `npm run test:mp` runs the two-window end-to-end check.
 
 ## Later
 - An AI matcher (DINOv2) as a second check for hard lighting and glare. ga-scanner already has it.

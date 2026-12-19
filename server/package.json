@@ -1,0 +1,15 @@
+{
+  "name": "archived-historia-signal",
+  "private": true,
+  "type": "module",
+  "description": "Matchmaking relay for Archived Historia multiplayer. Relays sealed blobs between two players per room.",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node signal.mjs"
+  },
+  "dependencies": {
+    "ws": "^8.23.4"
+  }
+}

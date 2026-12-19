@@ -19,13 +19,17 @@
     "app:dev": "node scripts/electron-dev.mjs",
     "app:start": "npm run build && electron .",
     "dist:win": "npm run build && electron-builder --win",
-    "dist:linux": "npm run build && electron-builder --linux"
+    "dist:linux": "npm run build && electron-builder --linux",
+    "signal": "node server/signal.mjs",
+    "app:mp-test": "node scripts/mp-test.mjs",
+    "test:mp": "node scripts/mp-e2e.mjs"
   },
   "devDependencies": {
     "@techstark/opencv-js": "^5.0.0-release.1",
     "@types/node": "^24.19.4",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
+    "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "^4.3.4",
     "electron": "^45.8.1",
     "electron-builder": "^26.18.0",
@@ -34,7 +38,8 @@
     "sharp": "^0.35.6",
     "typescript": "^5.6.3",
     "vite": "^5.4.11",
-    "vitest": "^2.1.8"
+    "vitest": "^2.1.8",
+    "ws": "^8.23.4"
   },
   "build": {
     "appId": "app.archivedhistoria.desktop",
