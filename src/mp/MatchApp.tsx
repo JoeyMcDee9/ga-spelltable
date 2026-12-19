@@ -56,6 +56,8 @@ export function MatchApp({ options, onLeave }: Props) {
   const audio = useRef<HTMLAudioElement>(null);
 
   const me: Role = match.role ?? (options.joinCode ? 'guest' : 'host');
+  /** Our public room's name, if we created one (the lobby lists it while we wait). */
+  const publicName = !options.joinCode && options.publicName !== undefined ? options.publicName || `${options.name}'s room` : null;
   const them = otherRole(me);
   const game = match.game;
   const connected = match.status === 'connected';
@@ -190,6 +192,10 @@ export function MatchApp({ options, onLeave }: Props) {
       outline: state.outline?.target === target ? state.outline : null,
       scanning: state.scanning?.target === target ? state.scanning : null,
       onPick: isLocal ? (v, p) => void scan.scan(v, p, 'local') : pickRemote,
+      onPoint: (v, p) => actions.pointAt(role, p.x / v.videoWidth, p.y / v.videoHeight),
+      markers: match.pings
+        .filter((pg) => pg.table === role)
+        .map((pg) => ({ id: pg.id, x: pg.x, y: pg.y, label: pg.from === me ? 'You' : nameOf(game, pg.from), tone: pg.from === 'host' ? 'p1' : 'p2' })),
       videoRef: isLocal ? localVideo : undefined,
       placeholder: isLocal
         ? !camOn
@@ -212,6 +218,7 @@ export function MatchApp({ options, onLeave }: Props) {
   return (
     <div className="match">
       <DisplayRail
+        roomName={publicName}
         mode={mode}
         setMode={setMode}
         p1Name={nameOf(game, 'host')}
@@ -234,7 +241,14 @@ export function MatchApp({ options, onLeave }: Props) {
         <TurnBar me={me} connected={connected} turn={game.turn} nameOf={(r) => nameOf(game, r)} onStart={actions.start} onEndTurn={actions.endTurn} />
         <div className="match-stage-area">
           <MatchStage focus={focus} host={tile('host')} guest={tile('guest')} showOutlines={settings.showOutlines} onFocus={(r) => setMode(r === 'host' ? 'p1' : 'p2')} />
-          <StatusBanner status={match.status} error={match.error} code={match.code} theirName={theirName} onBack={() => onLeave(match.code, match.error)} />
+          <StatusBanner
+            status={match.status}
+            error={match.error}
+            code={match.code}
+            theirName={theirName}
+            publicName={publicName}
+            onBack={() => onLeave(match.code, match.error)}
+          />
           {state.message && <div className="toast">{state.message}</div>}
           {settingsOpen && (
             <SettingsPanel
@@ -265,7 +279,8 @@ export function MatchApp({ options, onLeave }: Props) {
               hint={
                 <p className="hint">
                   Keys: <kbd>1</kbd>–<kbd>4</kbd> view · <kbd>E</kbd> end turn · <kbd>M</kbd> mute · <kbd>Q</kbd>/<kbd>A</kbd> Player 1 ±1 damage · <kbd>P</kbd>/<kbd>L</kbd> Player 2 ±1 (
-                  <kbd>Shift</kbd> for 5) · <kbd>/</kbd> search · <kbd>H</kbd> settings. Click a player's name in the life band to pick their champion.
+                  <kbd>Shift</kbd> for 5) · <kbd>/</kbd> search · <kbd>H</kbd> settings. Click a card to identify it; <strong>right-click</strong> a table to point at a spot for
+                  both players. Click a player's name in the life band to pick their champion.
                 </p>
               }
             />
@@ -394,14 +409,38 @@ function TurnBar({
   );
 }
 
-function StatusBanner({ status, error, code, theirName, onBack }: { status: MatchStatus; error: string | null; code: string | null; theirName: string; onBack: () => void }) {
+function StatusBanner({
+  status,
+  error,
+  code,
+  theirName,
+  publicName,
+  onBack,
+}: {
+  status: MatchStatus;
+  error: string | null;
+  code: string | null;
+  theirName: string;
+  /** Set when this is our public room (listed in the lobby). */
+  publicName: string | null;
+  onBack: () => void;
+}) {
   if (status === 'connected') return null;
   return (
     <div className={`status-banner ${status}`} role="status">
       {status === 'connecting' && <div>Reaching the matchmaking server…</div>}
       {status === 'waiting' && (
         <>
-          <div>Room created. Send this code to your opponent:</div>
+          {publicName ? (
+            <>
+              <div className="banner-public">
+                <strong>{publicName}</strong> is listed under Open rooms.
+              </div>
+              <div>Anyone can join from the lobby, or send this code to a friend:</div>
+            </>
+          ) : (
+            <div>Room created. Send this code to your opponent:</div>
+          )}
           <div className="banner-code">{code}</div>
           <CopyCodeButton code={code} />
           <small>Waiting for them to join…</small>

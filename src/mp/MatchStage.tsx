@@ -1,7 +1,7 @@
 import type { MutableRefObject } from 'react';
 import type { Point } from '../recog/geometry';
 import type { ScanOutline } from '../app/useClickScan';
-import { VideoStage } from '../app/VideoStage';
+import { VideoStage, type StageMarker } from '../app/VideoStage';
 import { MicIcon } from './MicMenu';
 import type { Role } from './protocol';
 
@@ -16,6 +16,10 @@ export interface TileInfo {
   outline: ScanOutline | null;
   scanning: Point | null;
   onPick: (video: HTMLVideoElement, point: Point) => void;
+  /** Right-click: point at a spot (video frame pixels). */
+  onPoint: (video: HTMLVideoElement, point: Point) => void;
+  /** "Look here" markers on this table. */
+  markers: StageMarker[];
   videoRef?: MutableRefObject<HTMLVideoElement | null>;
   /** Shown over the tile when there's no picture (waiting for the opponent, camera off). */
   placeholder?: string | null;
@@ -51,6 +55,8 @@ export function MatchStage({ focus, host, guest, showOutlines, onFocus }: Props)
               outline={t.outline}
               scanning={t.scanning}
               onPick={t.onPick}
+              onPoint={t.onPoint}
+              markers={t.markers}
               videoRef={t.videoRef}
             />
             {t.placeholder && <div className="tile-placeholder">{t.placeholder}</div>}

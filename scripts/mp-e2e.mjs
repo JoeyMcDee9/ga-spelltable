@@ -69,8 +69,8 @@ async function connect(port) {
       if (!r) throw new Error(`no element ${selector}`);
       await w.mouse(r.x, r.y);
     },
-    async mouse(x, y) {
-      for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+    async mouse(x, y, button = 'left') {
+      for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button, clickCount: 1 });
     },
     async type(selector, text) {
       await evalv(`document.querySelector(${JSON.stringify(selector)}).focus(); document.querySelector(${JSON.stringify(selector)}).select?.()`);
@@ -99,11 +99,15 @@ try {
   const [a, b] = [await connect(9401), await connect(9402)];
   check(await a.waitFor(`!!document.querySelector('.lobby')`) && (await b.waitFor(`!!document.querySelector('.lobby')`)), 'both windows open on the multiplayer lobby');
 
-  // A creates a room.
+  // A creates a public room.
+  const ROOM_NAME = "Alice's test table";
   await a.eval(`(() => { const i = document.querySelector('.lobby-field input'); i.select(); })()`);
   await a.type('.lobby-field input', 'Alice');
-  await a.click('.lobby-box button.primary');
+  await a.click('.visibility button:first-child');
+  await a.type('.room-name-input', ROOM_NAME);
+  await a.click('.create-btn');
   check(await a.waitFor(`/^[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}$/.test(${text('.banner-code')})`), 'A created a room and shows a code');
+  check(await a.waitFor(`${text('.banner-public strong')} === ${JSON.stringify(ROOM_NAME)}`), 'A is told the room is listed under its name');
   const code = await a.eval(text('.banner-code'));
   await a.shot('1-waiting-for-opponent');
   await a.click('.status-banner .copy-code');
@@ -113,11 +117,13 @@ try {
     check(clip === code, `the clipboard holds the room code ("${clip}")`);
   }
 
-  // B joins with the code.
+  // B finds the room in the lobby list and joins it from there.
   await b.eval(`(() => { const i = document.querySelector('.lobby-field input'); i.select(); })()`);
   await b.type('.lobby-field input', 'Bob');
-  await b.type('.code-input', code.toLowerCase());
-  await b.click('form.lobby-box button.primary');
+  const listed = `[...document.querySelectorAll('.room-row')].some((r) => r.querySelector('.room-row-name')?.innerText === ${JSON.stringify(ROOM_NAME)} && r.querySelector('.room-row-meta')?.innerText.startsWith('Alice'))`;
+  check(await b.waitFor(listed), "B sees Alice's public room in the lobby list");
+  await b.shot('1-lobby-list');
+  await b.eval(`[...document.querySelectorAll('.room-row')].find((r) => r.querySelector('.room-row-name')?.innerText === ${JSON.stringify(ROOM_NAME)}).querySelector('button').click()`);
 
   const connected = `!document.querySelector('.status-banner') && !!document.querySelector('.match')`;
   check((await a.waitFor(connected, 30000)) && (await b.waitFor(connected, 30000)), 'both reached "connected" (direct WebRTC link up)');
@@ -187,6 +193,23 @@ try {
   await a.click('.turn-bar button');
   check(await b.waitFor(`${text('.turn-who')} === "Alice's turn"`), 'B sees "Alice\'s turn" after A starts the game');
 
+  // Pointing: A right-clicks a spot on B's table; both see the marker there.
+  await a.key('3', 'Digit3', 51);
+  await sleep(400);
+  const spot = await a.tilePoint('guest', 0.5, 0.5);
+  await a.mouse(spot.x, spot.y, 'right');
+  check(await b.waitFor(`[...document.querySelectorAll('.tile.guest .ping .ping-label')].some((t) => t.textContent === 'Alice')`, 5000), "A right-clicks B's table and B sees Alice's marker on his own table");
+  check(await a.eval(`[...document.querySelectorAll('.tile.guest .ping .ping-label')].some((t) => t.textContent === 'You')`), 'A sees the marker too ("You")');
+  const pingPos = (who) => `(() => { const g = document.querySelector('.tile.guest .ping'); const r = document.querySelector('.tile.guest .stage').getBoundingClientRect(); const m = g?.getAttribute('transform')?.match(/translate\\(([\\d.]+) ([\\d.]+)\\)/); return m ? [Number(m[1]) / r.width, Number(m[2]) / r.height] : null; })()`;
+  const [pa, pb] = [await a.eval(pingPos()), await b.eval(pingPos())];
+  check(!!pa && !!pb && Math.abs(pa[0] - pb[0]) < 0.03 && Math.abs(pa[1] - pb[1]) < 0.03, `the marker is at the same spot on both screens (${JSON.stringify(pa)} vs ${JSON.stringify(pb)})`);
+  await b.shot('3-pointing');
+  const ownSpot = await b.tilePoint('host', 0.3, 0.6);
+  await sleep(300);
+  await b.mouse(ownSpot.x, ownSpot.y, 'right');
+  check(await a.waitFor(`[...document.querySelectorAll('.tile.host .ping.p2 .ping-label')].some((t) => t.textContent === 'Bob')`, 5000), "B points at A's table and A sees Bob's (red) marker");
+  check(await a.waitFor(`!document.querySelector('.tile .ping')`, 6000), 'markers fade away after a few seconds');
+
   // A clicks a card on B's table: the request must be answered by B's app.
   await b.eval(`(() => { const o = RTCDataChannel.prototype.send; window.__sent = []; RTCDataChannel.prototype.send = function (d) { try { window.__sent.push(JSON.parse(d).t); } catch {} return o.call(this, d); }; })()`);
   await a.waitFor(`!document.querySelector('.search-open:disabled')`, 30000);
@@ -238,8 +261,9 @@ try {
   // B leaves and comes back with the same code; the game carries on from the host's copy.
   await b.click('.rail-btn.leave');
   check(await b.waitFor(`!!document.querySelector('.lobby') && document.querySelector('.code-input')?.value === ${JSON.stringify(code)}`), 'B is back in the lobby with the code filled in');
+  check(await b.waitFor(listed), "Alice's room is listed again while she waits");
   check(await a.waitFor(`document.querySelector('.status-banner.peer-left')?.innerText.includes('Bob left')`), 'A sees that Bob left');
-  await b.click('form.lobby-box button.primary');
+  await b.click('.code-row button');
   check((await a.waitFor(connected, 30000)) && (await b.waitFor(connected, 30000)), 'B rejoined and both are connected again');
   check(await b.waitFor(`document.querySelector('.life-player.right .life-value')?.innerText === '3' && ${text('.turn-who')} === 'Your turn'`), 'B got the game back (damage 3, still his turn)');
   check(await a.waitFor(`[...document.querySelectorAll('.chat-line.system')].some(e => e.innerText === 'Bob is back.')`), 'A sees "Bob is back."');
@@ -250,7 +274,7 @@ try {
   check(await b.waitFor(`!!document.querySelector('.lobby')`), "B's reloaded app opens on the lobby");
   check(await b.eval(`document.querySelector('.lobby-field input')?.value === 'Bob'`), 'B\'s name was remembered');
   await b.type('.code-input', code);
-  await b.click('form.lobby-box button.primary');
+  await b.click('.code-row button');
   check((await a.waitFor(connected, 45000)) && (await b.waitFor(connected, 45000)), 'after a crash, B rejoins and both connect again');
   check(await b.waitFor(`document.querySelector('.life-player.right .life-value')?.innerText === '3'`), 'B gets the game state back from A after the crash');
   await a.type('.chat-form input', 'welcome back');

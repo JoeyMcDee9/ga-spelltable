@@ -67,6 +67,7 @@ describe('peer message validation', () => {
     expect(ok({ t: 'chat', id: 'abc123', text: ' gg \u0007' })).toEqual({ t: 'chat', id: 'abc123', text: 'gg' });
     expect(ok({ t: 'turn', turn: { player: 'guest', n: 2 } })).toEqual({ t: 'turn', turn: { player: 'guest', n: 2 } });
     expect(ok({ t: 'scanReq', id: 1, x: 0.5, y: 0.25 })).toEqual({ t: 'scanReq', id: 1, x: 0.5, y: 0.25 });
+    expect(ok({ t: 'ping', table: 'guest', x: 0, y: 1 })).toEqual({ t: 'ping', table: 'guest', x: 0, y: 1 });
     expect(ok({ t: 'player', who: 'host', p: { damage: 3, life: 28, championKey: 'LMyKyVC2O9:back' } })?.t).toBe('player');
     expect(ok({ t: 'scanRes', id: 1, ok: true, edition: 'gx83sfhvfi', confidence: 'strong', alts: [], quad: [[0, 0], [1, 0], [1, 1], [0, 1]] })?.t).toBe('scanRes');
   });
@@ -85,6 +86,13 @@ describe('peer message validation', () => {
     expect(ok({ t: 'scanReq', id: 1, x: 2, y: 0 })).toBeNull();
     expect(ok({ t: 'scanRes', id: 1, ok: true, edition: 'gx83sfhvfi', confidence: 'strong', alts: [], quad: [[0, 0]] })).toBeNull();
     expect(ok({ t: 'turn', turn: { player: 'guest', n: 0 } })).toBeNull();
+  });
+
+  it('rejects pings off the table or for nobody', () => {
+    expect(ok({ t: 'ping', table: 'guest', x: 1.2, y: 0.5 })).toBeNull();
+    expect(ok({ t: 'ping', table: 'guest', x: -0.1, y: 0.5 })).toBeNull();
+    expect(ok({ t: 'ping', table: 'admin', x: 0.5, y: 0.5 })).toBeNull();
+    expect(ok({ t: 'ping', table: 'host', x: '0.5', y: 0.5 })).toBeNull();
   });
 
   it('caps chat length', () => {
