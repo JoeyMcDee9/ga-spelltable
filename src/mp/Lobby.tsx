@@ -7,7 +7,13 @@ import type { MatchOptions } from './useMatch';
 const SERVER_KEY = 'archived-historia.signal-url';
 const VISIBILITY_KEY = 'archived-historia.room-visibility';
 const SPECTATORS_KEY = 'archived-historia.allow-spectators';
-export const DEFAULT_SERVER: string = (import.meta.env.VITE_SIGNAL_URL as string | undefined) ?? 'ws://localhost:8787/ws';
+/** The app's matchmaking server: ?signal= (the desktop app's --signal flag), else the build's. */
+export const DEFAULT_SERVER: string =
+  launchSignal() ?? (import.meta.env.VITE_SIGNAL_URL as string | undefined) ?? 'ws://localhost:8787/ws';
+function launchSignal(): string | null {
+  const v = new URLSearchParams(location.search).get('signal');
+  return v && /^wss?:\/\//.test(v) ? v : null;
+}
 export const MAX_ROOM_NAME = 40;
 
 interface Props {
@@ -28,7 +34,7 @@ export function Lobby({ onStart, onHome, initialCode = '', notice }: Props) {
   const [roomName, setRoomName] = useState('');
   const [isPublic, setIsPublic] = useState(() => localStorage.getItem(VISIBILITY_KEY) !== 'private');
   const [allowSpectators, setAllowSpectators] = useState(() => localStorage.getItem(SPECTATORS_KEY) !== 'no');
-  const [server, setServer] = useState(() => localStorage.getItem(SERVER_KEY) || DEFAULT_SERVER);
+  const [server, setServer] = useState(() => (launchSignal() ? DEFAULT_SERVER : localStorage.getItem(SERVER_KEY) || DEFAULT_SERVER));
   const [advanced, setAdvanced] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -75,7 +81,9 @@ export function Lobby({ onStart, onHome, initialCode = '', notice }: Props) {
       return false;
     }
     saveSessionProfile({ displayName: cleanName });
-    localStorage.setItem(SERVER_KEY, url);
+    // Only a custom address is remembered, so a new default reaches everyone else.
+    if (url === DEFAULT_SERVER) localStorage.removeItem(SERVER_KEY);
+    else localStorage.setItem(SERVER_KEY, url);
     onStart({ ...opts, name: cleanName, serverUrl: url });
     return true;
   };
