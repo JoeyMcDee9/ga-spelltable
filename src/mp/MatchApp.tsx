@@ -19,6 +19,11 @@ import { MatchStage, type TileInfo } from './MatchStage';
 import { MicMenu } from './MicMenu';
 import { otherRole, type Role } from './protocol';
 import { useMatch, type MatchOptions, type MatchStatus } from './useMatch';
+import { STREAM_H, STREAM_W } from '../tabletop/layout';
+import { publicCardAt } from '../tabletop/tableCanvas';
+import { Tabletop } from '../tabletop/Tabletop';
+import { useTableStream } from '../tabletop/useTableStream';
+import { useCardLookup, useTable } from '../tabletop/useTable';
 
 interface Props {
   options: MatchOptions;
@@ -33,7 +38,14 @@ const sideRole = (side: Side): Role => (side === 'left' ? 'host' : 'guest');
 export function MatchApp({ options, onLeave }: Props) {
   const [settings, update] = useSettings();
   const testTable = isTestTableRequested();
-  const camera = useCamera(settings.resolution);
+  // The virtual tabletop can stand in for the camera (for players without one): it's sent as a video.
+  const camera = useCamera(settings.resolution, { tabletop: true });
+  const cards = useCardLookup();
+  const table = useTable(cards.lookup);
+  const tableStream = useTableStream(camera.tabletop, table.side, cards.lookup, table.sleeve);
+  const localStream = camera.tabletop ? tableStream : camera.stream;
+  const tableSide = useRef(table.side);
+  tableSide.current = table.side;
   // The fake camera table has no microphone, unless a test microphone was asked for (--fake-mic).
   const mic = useMicrophone(!testTable || new URLSearchParams(location.search).has('fakemic'));
   const match = useMatch(options);
@@ -64,7 +76,7 @@ export function MatchApp({ options, onLeave }: Props) {
   const { setLocalTracks, setMediaState, setScanResponder, requestScan, actions } = match;
 
   // ---- media out ----
-  const videoTrack = camera.stream?.getVideoTracks()[0] ?? null;
+  const videoTrack = localStream?.getVideoTracks()[0] ?? null;
   useEffect(() => setLocalTracks(videoTrack, mic.track), [videoTrack, mic.track, setLocalTracks]);
   useEffect(() => {
     if (videoTrack) videoTrack.enabled = camOn;
@@ -85,6 +97,19 @@ export function MatchApp({ options, onLeave }: Props) {
   // ---- the opponent clicked a card on our table: identify it from our full-quality camera ----
   useEffect(() => {
     setScanResponder(async (x, y) => {
+      // On the tabletop the answer is known: the face-up card there (never a hidden one).
+      if (camera.tabletop) {
+        if (!camOnRef.current) return { ok: false, reason: 'nocamera' };
+        const hit = publicCardAt(tableSide.current, x * STREAM_W, y * STREAM_H);
+        if (!hit) return { ok: false, reason: 'nocard' };
+        return {
+          ok: true,
+          edition: hit.card.edition,
+          confidence: 'strong',
+          alts: [],
+          quad: hit.corners.map(([px, py]) => [clamp01(px / STREAM_W), clamp01(py / STREAM_H)] as [number, number]),
+        };
+      }
       const v = localVideo.current;
       if (!v || !v.videoWidth || !camOnRef.current) return { ok: false, reason: 'nocamera' };
       const r = await scan.identify(v, { x: x * v.videoWidth, y: y * v.videoHeight });
@@ -98,7 +123,7 @@ export function MatchApp({ options, onLeave }: Props) {
       };
     });
     return () => setScanResponder(null);
-  }, [setScanResponder, scan.identify]);
+  }, [setScanResponder, scan.identify, camera.tabletop]);
 
   // ---- we clicked a card on the opponent's table: ask their app, fall back to our copy ----
   const pickRemote = (video: HTMLVideoElement, point: Point) =>
@@ -184,7 +209,7 @@ export function MatchApp({ options, onLeave }: Props) {
     return {
       name,
       isLocal,
-      stream: isLocal ? camera.stream : match.remoteStream,
+      stream: isLocal ? localStream : match.remoteStream,
       mirrored: isLocal ? settings.mirrored : false,
       camOff: isLocal ? !camOn : !match.remoteMedia.cam,
       micOff: isLocal ? !mic.track || mic.muted : connected && !match.remoteMedia.mic,
@@ -197,8 +222,26 @@ export function MatchApp({ options, onLeave }: Props) {
         .filter((pg) => pg.table === role)
         .map((pg) => ({ id: pg.id, x: pg.x, y: pg.y, label: pg.from === me ? 'You' : nameOf(game, pg.from), tone: pg.from === 'host' ? 'p1' : 'p2' })),
       videoRef: isLocal ? localVideo : undefined,
+      content:
+        isLocal && camera.tabletop ? (
+          <Tabletop
+            table={table}
+            lookup={cards.lookup}
+            lookupError={cards.error}
+            onShowCard={(edition) => {
+              const c = scan.cardByEdition(edition);
+              if (c) scan.show(c);
+            }}
+            markers={match.pings
+              .filter((pg) => pg.table === role)
+              .map((pg) => ({ id: pg.id, x: pg.x, y: pg.y, label: pg.from === me ? 'You' : nameOf(game, pg.from), tone: pg.from === 'host' ? 'p1' : 'p2' }))}
+            onPoint={(x, y) => actions.pointAt(role, x, y)}
+          />
+        ) : undefined,
       placeholder: isLocal
-        ? !camOn
+        ? camera.tabletop
+          ? null
+          : !camOn
           ? 'Your camera is off'
           : camera.status !== 'live'
             ? (camera.error ?? 'Starting camera…')
@@ -283,7 +326,7 @@ export function MatchApp({ options, onLeave }: Props) {
               }
               hint={
                 <p className="hint">
-                  Keys: <kbd>1</kbd>–<kbd>4</kbd> view · <kbd>E</kbd> end turn · <kbd>M</kbd> mute · <kbd>Q</kbd>/<kbd>A</kbd> Player 1 ±1 damage · <kbd>P</kbd>/<kbd>L</kbd> Player 2 ±1 (
+                  Keys: <kbd>1</kbd>–<kbd>4</kbd> view (on the virtual tabletop they draw cards; use the menu on the left) · <kbd>E</kbd> end turn · <kbd>M</kbd> mute · <kbd>Q</kbd>/<kbd>A</kbd> Player 1 ±1 damage · <kbd>P</kbd>/<kbd>L</kbd> Player 2 ±1 (
                   <kbd>Shift</kbd> for 5) · <kbd>/</kbd> search · <kbd>H</kbd> settings. Click a card to identify it; <strong>right-click</strong> a table to point at a spot for
                   both players. Click a player's name in the life band to pick their champion.
                 </p>
@@ -311,6 +354,7 @@ export function MatchApp({ options, onLeave }: Props) {
         ready={state.ready}
         loadError={state.loadError}
         scanInfo={state.lastScan}
+        onAddToTable={camera.tabletop ? (card) => table.generate(card.key, card.entry.e) : undefined}
         onShow={scan.show}
         search={scan.search}
         searchOpen={searchOpen}

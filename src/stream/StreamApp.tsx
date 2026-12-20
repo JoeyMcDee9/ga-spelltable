@@ -8,11 +8,15 @@ import { useClickScan } from '../app/useClickScan';
 import { useLife, type Side } from '../app/useLife';
 import { useSettings } from '../app/useSettings';
 import { VideoStage } from '../app/VideoStage';
+import { Tabletop } from '../tabletop/Tabletop';
+import { useCardLookup, useTable } from '../tabletop/useTable';
 
 export function StreamApp({ onHome }: { onHome?: () => void }) {
   const [settings, update] = useSettings();
-  const camera = useCamera(settings.resolution);
-  const { state, scan, show, search, searchChampions, clear, dismissMessage } = useClickScan();
+  const camera = useCamera(settings.resolution, { tabletop: true });
+  const { state, scan, show, search, searchChampions, cardByEdition, clear, dismissMessage } = useClickScan();
+  const cards = useCardLookup();
+  const table = useTable(cards.lookup);
   const { life, add, set, setChampion, reset } = useLife();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -24,7 +28,7 @@ export function StreamApp({ onHome }: { onHome?: () => void }) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) return;
       const k = e.key.toLowerCase();
       const n = e.shiftKey ? 5 : 1;
       // Card search: / or Ctrl+F.
@@ -60,19 +64,34 @@ export function StreamApp({ onHome }: { onHome?: () => void }) {
       <main className="stage-wrap">
         {settings.showLife && <LifeCounter life={life} add={add} greenSide={settings.greenSide} onChooseChampion={chooseChampion} />}
         <div className="stage-area">
-          <VideoStage
-            stream={camera.stream}
-            mirrored={settings.mirrored}
-            showOutlines={settings.showOutlines}
-            outline={state.outline}
-            scanning={state.scanning}
-            onPick={(video, p) => void scan(video, p)}
-          />
-          {camera.status !== 'live' && (
+          {camera.tabletop ? (
+            <Tabletop
+              table={table}
+              lookup={cards.lookup}
+              lookupError={cards.error}
+              onShowCard={(edition) => {
+                const c = cardByEdition(edition);
+                if (c) show(c);
+              }}
+            />
+          ) : (
+            <VideoStage
+              stream={camera.stream}
+              mirrored={settings.mirrored}
+              showOutlines={settings.showOutlines}
+              outline={state.outline}
+              scanning={state.scanning}
+              onPick={(video, p) => void scan(video, p)}
+            />
+          )}
+          {!camera.tabletop && camera.status !== 'live' && (
             <div className="camera-status">
               {camera.status === 'requesting' || camera.status === 'idle' ? 'Starting camera…' : camera.error}
               {camera.status !== 'requesting' && camera.status !== 'idle' && (
                 <button type="button" onClick={() => void camera.start()}>Try again</button>
+              )}
+              {camera.status !== 'requesting' && camera.status !== 'idle' && (
+                <button type="button" onClick={camera.useTabletop}>Use the virtual tabletop</button>
               )}
             </div>
           )}
@@ -111,6 +130,7 @@ export function StreamApp({ onHome }: { onHome?: () => void }) {
         ready={state.ready}
         loadError={state.loadError}
         scanInfo={state.lastScan}
+        onAddToTable={camera.tabletop ? (card) => table.generate(card.key, card.entry.e) : undefined}
         onShow={show}
         search={search}
         searchOpen={searchOpen}

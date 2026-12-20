@@ -25,7 +25,8 @@
     "signal:cf-dev": "cd server && npx wrangler@4 dev --port 8790",
     "signal:deploy": "cd server && npx wrangler@4 deploy",
     "app:mp-test": "node scripts/mp-test.mjs",
-    "test:mp": "node scripts/mp-e2e.mjs"
+    "test:mp": "node scripts/mp-e2e.mjs",
+    "test:tabletop": "node scripts/tabletop-e2e.mjs"
   },
   "devDependencies": {
     "@techstark/opencv-js": "^5.0.0-release.1",

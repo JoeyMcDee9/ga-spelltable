@@ -10,14 +10,27 @@ interface Props {
   placeholder?: string;
   /** Shown while nothing is typed and there are no results. */
   hint?: string;
+  /** On the virtual tabletop: each result gets an "Add to field" button (also Shift+Enter). */
+  onAdd?: (card: ShownCard) => void;
 }
 
 /** Look a card up by name: type, then click a result or use ↑/↓ and Enter. Esc closes. */
-export function CardSearch({ search, onPick, onClose, placeholder = 'Card name…', hint = "Type part of a card's name. ↑/↓ and Enter to pick." }: Props) {
+export function CardSearch({ search, onPick, onClose, placeholder = 'Card name…', hint = "Type part of a card's name. ↑/↓ and Enter to pick.", onAdd }: Props) {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState(0);
   const results = useMemo(() => search(query), [search, query]);
   const list = useRef<HTMLUListElement>(null);
+  /** The card just added to the field, for a moment's "Added" on its button. */
+  const [added, setAdded] = useState<string | null>(null);
+  useEffect(() => {
+    if (!added) return;
+    const t = setTimeout(() => setAdded(null), 1200);
+    return () => clearTimeout(t);
+  }, [added]);
+  const add = (card: ShownCard) => {
+    onAdd?.(card);
+    setAdded(card.key);
+  };
 
   useEffect(() => setSelected(0), [query]);
   useEffect(() => {
@@ -30,6 +43,9 @@ export function CardSearch({ search, onPick, onClose, placeholder = 'Card name�
       e.preventDefault();
     } else if (e.key === 'ArrowUp') {
       setSelected((i) => Math.max(i - 1, 0));
+      e.preventDefault();
+    } else if (e.key === 'Enter' && e.shiftKey && onAdd && results[selected]) {
+      add(results[selected]);
       e.preventDefault();
     } else if (e.key === 'Enter' && results[selected]) {
       onPick(results[selected]);
@@ -62,7 +78,7 @@ export function CardSearch({ search, onPick, onClose, placeholder = 'Card name�
       ) : (
         <ul className="search-results" ref={list}>
           {results.map((card, i) => (
-            <li key={card.key}>
+            <li key={card.key} className={onAdd ? 'with-add' : undefined}>
               <button
                 type="button"
                 className={i === selected ? 'selected' : undefined}
@@ -75,6 +91,19 @@ export function CardSearch({ search, onPick, onClose, placeholder = 'Card name�
                   <span className="result-type">{typeLine(card)}</span>
                 </span>
               </button>
+              {onAdd && (
+                <button
+                  type="button"
+                  className={`result-add${added === card.key ? ' done' : ''}`}
+                  onClick={() => add(card)}
+                  // Typing and ↑/↓ carry on in the search box.
+                  onMouseDown={(e) => e.preventDefault()}
+                  onMouseMove={() => setSelected(i)}
+                  title="Put this card face up on your field (Shift+Enter)"
+                >
+                  {added === card.key ? 'Added ✓' : '+ Field'}
+                </button>
+              )}
             </li>
           ))}
         </ul>
