@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { UpdateBanner } from './app/UpdateBanner';
 import { HomeScreen } from './home/HomeScreen';
 import { MultiplayerApp } from './mp/MultiplayerApp';
 import { StreamApp } from './stream/StreamApp';
@@ -19,5 +20,10 @@ export function App() {
   const home = () => setMode('home');
   if (mode === 'stream') return <StreamApp onHome={home} />;
   if (mode === 'multiplayer') return <MultiplayerApp onHome={home} />;
-  return <HomeScreen onPick={setMode} />;
+  return (
+    <>
+      <HomeScreen onPick={setMode} />
+      <UpdateBanner />
+    </>
+  );
 }

@@ -22,7 +22,7 @@ The same app also runs as an Electron desktop app. It's a window with no browser
 ```sh
 npm run app:dev          # Vite with hot reload, inside the desktop window
 npm run app:start        # build, then run the built app
-npm run dist:win         # Windows installer  → release/Archived Historia Setup <version>.exe
+npm run dist:win         # Windows installer  → release/Archived-Historia-Setup-<version>.exe
 npm run dist:linux       # AppImage + .deb     → release/  (run this on Linux or in Linux CI)
 ```
 
@@ -35,6 +35,7 @@ Keys in the window: `F11` fullscreen, `Ctrl+R` reload, `Ctrl+Shift+I` dev tools.
 Notes:
 - The built page is served from `app://archived-historia/`. Settings and life totals are stored per origin, so the desktop app and the browser version keep separate settings.
 - The only permission granted is camera/microphone; links open in your normal browser.
+- **Updates:** the installed app checks this repo's GitHub releases each time it starts. A newer version downloads in the background, and the home screen and lobby offer *Restart to update* (otherwise it installs when you quit). To release one: bump `"version"` in `package.json`, then `npm run release:win`, which builds the installer and publishes it with `gh` as release `v<version>`.
 - The installer isn't code-signed yet, so Windows SmartScreen will warn on first run ("More info → Run anyway"). There's no custom icon yet either.
 
 ### Controls

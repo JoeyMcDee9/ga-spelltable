@@ -13,7 +13,8 @@
 //   --signal=<url>       matchmaking server for this run (ws:// or wss://), instead of the built-in one
 import { app, BrowserWindow, Menu, net, protocol, session, shell } from 'electron';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { startUpdates, updatesWanted } from './updates.mjs';
 
 const DEV_URL = process.env.VITE_DEV_SERVER_URL;
 const SCHEME = 'app';
@@ -91,6 +92,7 @@ function createWindow(flags) {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      preload: fileURLToPath(new URL('./preload.cjs', import.meta.url)),
       backgroundThrottling: false,
       // The opponent's voice should play without waiting for a click.
       autoplayPolicy: 'no-user-gesture-required',
@@ -147,6 +149,7 @@ if (!flags.multi && !app.requestSingleInstanceLock()) {
     lockDownSession();
     if (!DEV_URL) serveDist();
     win = createWindow(flags);
+    if (updatesWanted(flags)) startUpdates(() => win);
   });
   app.on('window-all-closed', () => app.quit());
 }
