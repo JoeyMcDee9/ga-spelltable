@@ -5,9 +5,29 @@ import { DEFAULT_BACK, HAND_STRIP, MEMORY, SLOTS, STREAM_H, STREAM_W, memoryX } 
 import { PeekPanel } from './PeekPanel';
 import type { StageMarker } from '../app/VideoStage';
 import type { CardLookup } from './deckList';
-import { BOARD_H, BOARD_W, CARD_H, CARD_W, PILES, ZONE_NAMES, type PileZone, type TCard, type Zone } from './table';
+import {
+  BOARD_H, BOARD_W, CARD_H, CARD_W, COUNTER_COLORS, PILES, ZONE_NAMES, cardCounters, counterInk, counterText, findCard, newCardId,
+  type Counter, type PileZone, type TCard, type TableAction, type Zone,
+} from './table';
+import { streamHandSlot } from './tableCanvas';
 import type { TableHook } from './useTable';
 import './tabletop.css';
+
+const ZOOM_KEY = 'archived-historia.tabletop.zoom';
+/** Keys for counters on the card under the pointer (Shift: take one off). */
+const COUNTER_KEYS: Record<string, string> = { b: 'buff', d: 'damage', c: 'other' };
+const KEY_OF: Record<string, string> = { buff: 'B', damage: 'D', other: 'C' };
+/** Counter types the player has made, offered again under + Counter. */
+const COUNTER_TYPES_KEY = 'archived-historia.tabletop.counterTypes';
+type CounterType = { label: string; color: string };
+function loadCounterTypes(): CounterType[] {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(COUNTER_TYPES_KEY) ?? '[]');
+    return Array.isArray(v) ? v.filter((t): t is CounterType => typeof t?.label === 'string' && typeof t?.color === 'string' && /^#[0-9a-f]{6}$/i.test(t.color)).slice(0, 8) : [];
+  } catch {
+    return [];
+  }
+}
 
 
 interface Props {
@@ -47,6 +67,20 @@ export function Tabletop({ table, lookup, lookupError, onShowCard, markers, onPo
   const [peekCount, setPeekCount] = useState(3);
   /** Cards being looked at from the top of the main deck (top first). */
   const [peek, setPeek] = useState<string[] | null>(null);
+  /** A card's right-click menu. */
+  const [cardMenu, setCardMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  /** A large picture of the card under the pointer, on the side away from it. */
+  const [zoomOn, setZoomOn] = useState(() => localStorage.getItem(ZOOM_KEY) !== 'off');
+  const [zoom, setZoom] = useState<{ id: string; right: boolean } | null>(null);
+  const hoverRight = useRef(false);
+  const [counterTypes, setCounterTypes] = useState(loadCounterTypes);
+  const rememberCounter = useCallback((t: CounterType) => {
+    setCounterTypes((list) => {
+      const next = [t, ...list.filter((x) => x.label.toLowerCase() !== t.label.toLowerCase())].slice(0, 8);
+      localStorage.setItem(COUNTER_TYPES_KEY, JSON.stringify(next));
+      return next;
+    });
+  }, []);
   const pending = useRef<(Grab & { x0: number; y0: number }) | null>(null);
   const dragRef = useRef(drag);
   dragRef.current = drag;
@@ -86,17 +120,51 @@ export function Tabletop({ table, lookup, lookupError, onShowCard, markers, onPo
     [dispatch, side.main.length],
   );
 
-  // Keys: 1–9 draw that many; with the pointer on a card, F flips it and R rests it.
+  const undo = useCallback(() => {
+    if (!table.canUndo) return setToast('Nothing to undo.');
+    table.undo();
+    setToast('Undone');
+  }, [table]);
+  const redo = useCallback(() => {
+    if (!table.canRedo) return setToast('Nothing to redo.');
+    table.redo();
+    setToast('Redone');
+  }, [table]);
+
+  // Keys: 1–9 draw that many; with the pointer on a card, F flips it, R rests it, B / D / C
+  // add counters and V reveals it. Ctrl+Z undoes, Ctrl+Y (or Ctrl+Shift+Z) redoes.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target;
       if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement) return;
-      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || peek) return;
-      if (menu) {
+      if (peek) return;
+      const k = e.key.toLowerCase();
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && (k === 'z' || k === 'y')) {
+        if (k === 'y' || e.shiftKey) redo();
+        else undo();
+        setMenu(null);
+        setCardMenu(null);
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+      if (menu || cardMenu) {
         if (e.key === 'Escape') {
           setMenu(null);
+          setCardMenu(null);
           e.stopImmediatePropagation();
         }
+        return;
+      }
+      if (hoverId && COUNTER_KEYS[k] && side.field.some((c) => c.id === hoverId)) {
+        dispatch({ t: 'counter', id: hoverId, kind: COUNTER_KEYS[k], delta: e.shiftKey ? -1 : 1 });
+        e.stopPropagation();
+        return;
+      }
+      if (k === 'v' && hoverId && (side.hand.some((c) => c.id === hoverId) || side.memory.some((c) => c.id === hoverId))) {
+        dispatch({ t: 'reveal', id: hoverId });
+        e.stopPropagation();
         return;
       }
       if (/^[1-9]$/.test(e.key)) {
@@ -114,17 +182,53 @@ export function Tabletop({ table, lookup, lookupError, onShowCard, markers, onPo
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [draw, dispatch, hoverId, viewer, decksOpen, peek, menu]);
+  }, [draw, dispatch, hoverId, viewer, decksOpen, peek, menu, cardMenu, side, undo, redo]);
 
-  // The menu closes on a press anywhere else.
+  // Menus close on a press anywhere else.
   useEffect(() => {
-    if (!menu) return;
+    if (!menu && !cardMenu) return;
     const close = (e: PointerEvent) => {
-      if (!(e.target as Element).closest?.('.tt-menu')) setMenu(null);
+      if (!(e.target as Element).closest?.('.tt-menu')) {
+        setMenu(null);
+        setCardMenu(null);
+      }
     };
     window.addEventListener('pointerdown', close, true);
     return () => window.removeEventListener('pointerdown', close, true);
-  }, [menu]);
+  }, [menu, cardMenu]);
+
+  // The large picture follows the pointer after a moment, so sweeping across the table doesn't flash it.
+  useEffect(() => {
+    if (!zoomOn || !hoverId || drag || cardMenu) return setZoom(null);
+    const t = setTimeout(() => setZoom({ id: hoverId, right: hoverRight.current }), 300);
+    return () => clearTimeout(t);
+  }, [zoomOn, hoverId, drag, cardMenu]);
+  const toggleZoom = () => {
+    localStorage.setItem(ZOOM_KEY, zoomOn ? 'off' : 'on');
+    setZoomOn(!zoomOn);
+  };
+
+  /** Right-click on a card in the field, hand or memory: its menu. */
+  const openCardMenu = (e: React.MouseEvent, card: TCard) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setMenu(null);
+    const r = wrapRef.current!.getBoundingClientRect();
+    setCardMenu({ id: card.id, x: e.clientX - r.left, y: e.clientY - r.top });
+  };
+
+  /** Where a card is in the streamed picture (0..1), to point at it. */
+  const streamSpot = (id: string): [number, number] | null => {
+    const f = findCard(side, id);
+    if (!f) return null;
+    if (f.zone === 'field') return [(f.card.x + CARD_W / 2) / STREAM_W, (f.card.y + CARD_H / 2) / STREAM_H];
+    if (f.zone === 'memory') return [(memoryX(f.index, side.memory.length) + CARD_W / 2) / STREAM_W, (MEMORY.y + CARD_H / 2) / STREAM_H];
+    if (f.zone === 'hand') {
+      const r = streamHandSlot(f.index, side.hand.length);
+      return [(r.x + r.w / 2) / STREAM_W, (r.y + r.h / 2) / STREAM_H];
+    }
+    return null;
+  };
 
   const lookAtTop = (n: number) => {
     setMenu(null);
@@ -202,7 +306,11 @@ export function Tabletop({ table, lookup, lookupError, onShowCard, markers, onPo
     pending.current = { card, from, fx: (e.clientX - r.left) / r.width, fy: (e.clientY - r.top) / r.height, w: r.width, h: r.height, x0: e.clientX, y0: e.clientY };
   };
   const hover = (card: TCard) => ({
-    onPointerEnter: () => setHoverId(card.id),
+    onPointerEnter: (e: ReactPointerEvent<HTMLElement>) => {
+      const w = wrapRef.current?.getBoundingClientRect();
+      hoverRight.current = !!w && e.clientX < w.left + w.width / 2;
+      setHoverId(card.id);
+    },
     onPointerLeave: () => setHoverId((h) => (h === card.id ? null : h)),
   });
 
@@ -212,7 +320,12 @@ export function Tabletop({ table, lookup, lookupError, onShowCard, markers, onPo
     ) : (
       <>
         <img src={img(c.edition)} alt={nameOf(c)} draggable={false} />
-        {c.faceDown && <span className="tt-hidden" title="Face down: only you see it">Face down</span>}
+        {c.revealed ? (
+          <span className="tt-shown" title="Revealed: your opponent sees it (V to hide it again)">Revealed</span>
+        ) : (
+          c.faceDown && <span className="tt-hidden" title="Face down: only you see it">Face down</span>
+        )}
+        {c.counters && <Counters card={c} />}
       </>
     );
 
@@ -295,7 +408,15 @@ export function Tabletop({ table, lookup, lookupError, onShowCard, markers, onPo
           <div className="tt-slot tt-memory" data-drop="memory" style={{ left: MEMORY.x, top: MEMORY.y, width: MEMORY.w, height: MEMORY.h }}>
             {side.memory.map((c, i) =>
               c.id === dragging ? null : (
-                <div key={c.id} className="tt-card" data-card={c.id} style={{ left: memoryX(i, side.memory.length) - MEMORY.x, top: 0 }} onPointerDown={(e) => grab(e, c, 'memory')} {...hover(c)}>
+                <div
+                  key={c.id}
+                  className="tt-card"
+                  data-card={c.id}
+                  style={{ left: memoryX(i, side.memory.length) - MEMORY.x, top: 0 }}
+                  onPointerDown={(e) => grab(e, c, 'memory')}
+                  onContextMenu={(e) => openCardMenu(e, c)}
+                  {...hover(c)}
+                >
                   {face(c)}
                 </div>
               ),
@@ -313,6 +434,7 @@ export function Tabletop({ table, lookup, lookupError, onShowCard, markers, onPo
                 data-card={c.id}
                 style={{ left: c.x, top: c.y }}
                 onPointerDown={(e) => grab(e, c, 'field')}
+                onContextMenu={(e) => openCardMenu(e, c)}
                 {...hover(c)}
               >
                 {face(c)}
@@ -358,10 +480,17 @@ export function Tabletop({ table, lookup, lookupError, onShowCard, markers, onPo
           <button type="button" onClick={() => setDecksOpen((o) => !o)} className={decksOpen ? 'active' : undefined}>
             {table.deck ? table.deck.name : 'Decks'} ▾
           </button>
+          <button type="button" onClick={toggleZoom} className={zoomOn ? 'active' : undefined} title="Show a large picture of the card under the pointer">
+            Zoom
+          </button>
+          <button type="button" onClick={redo} disabled={!table.canRedo} title="Redo (Ctrl+Y)">Redo</button>
+          <button type="button" onClick={undo} disabled={!table.canUndo} title="Undo (Ctrl+Z)">Undo</button>
           {side.field.some((c) => c.rested) && (
             <button type="button" onClick={() => dispatch({ t: 'wakeAll' })} title="Wake every rested card">Wake all</button>
           )}
-          <span className="tt-keys">1–9 draw · F flip · R rest · drag to move</span>
+          <span className="tt-keys" title="With the pointer on a card: F flip · R rest · B buff · D damage · C counter (Shift takes one off) · V reveal from hand or memory · right-click for more">
+            1–9 draw · F flip · R rest · B/D/C counters · V reveal · right-click for more
+          </span>
         </div>
 
         {viewer && (
@@ -419,6 +548,38 @@ export function Tabletop({ table, lookup, lookupError, onShowCard, markers, onPo
           </div>
         )}
 
+        {cardMenu && (
+          <CardMenu
+            card={findCard(side, cardMenu.id)}
+            at={cardMenu}
+            onAct={(a) => dispatch(a)}
+            onClose={() => setCardMenu(null)}
+            onShow={onShowCard}
+            counterTypes={counterTypes}
+            onRememberCounter={rememberCounter}
+            onPoint={
+              onPoint &&
+              (() => {
+                const p = streamSpot(cardMenu.id);
+                if (p) onPoint(p[0], p[1]);
+                setCardMenu(null);
+              })
+            }
+          />
+        )}
+
+        {zoom && (() => {
+          const f = findCard(side, zoom.id);
+          // Not the backs of the main and material decks.
+          if (!f || f.zone === 'main' || f.zone === 'material') return null;
+          return (
+            <div className={`tt-zoom ${zoom.right ? 'right' : 'left'}`} aria-hidden>
+              <img src={img(f.card.edition)} alt="" />
+              {f.card.counters && <Counters card={f.card} />}
+            </div>
+          );
+        })()}
+
         {peek && (
           <PeekPanel
             cards={peek.map((id) => side.main.find((c) => c.id === id)).filter((c): c is TCard => !!c)}
@@ -444,6 +605,7 @@ export function Tabletop({ table, lookup, lookupError, onShowCard, markers, onPo
         face={face}
         grab={grab}
         hover={hover}
+        onCardMenu={openCardMenu}
         markers={markers?.filter((m) => m.y * STREAM_H > HAND_STRIP.y)}
         onPoint={onPoint && ((fx) => onPoint(fx, (HAND_STRIP.y + HAND_STRIP.h / 2) / STREAM_H))}
       />
@@ -466,11 +628,12 @@ function Hand(props: {
   hoverId: string | null;
   face: (c: TCard) => React.ReactNode;
   grab: (e: ReactPointerEvent<HTMLElement>, card: TCard, from: Zone) => void;
-  hover: (c: TCard) => { onPointerEnter: () => void; onPointerLeave: () => void };
+  hover: (c: TCard) => { onPointerEnter: (e: ReactPointerEvent<HTMLElement>) => void; onPointerLeave: () => void };
+  onCardMenu: (e: React.MouseEvent, c: TCard) => void;
   markers?: StageMarker[];
   onPoint?: (x: number) => void;
 }) {
-  const { cards, dragging, hoverId, face, grab, hover, markers, onPoint } = props;
+  const { cards, dragging, hoverId, face, grab, hover, onCardMenu, markers, onPoint } = props;
   const ref = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 800, h: 180 });
   useLayoutEffect(() => {
@@ -524,13 +687,223 @@ function Hand(props: {
           data-card={c.id}
           style={{ left: left + i * step, top: (size.h - ch) / 2, width: cw, height: ch, zIndex: hoverId === c.id ? 50 : i }}
           onPointerDown={(e) => grab(e, c, 'hand')}
-          title="Drag to play · F: play it face down"
+          onContextMenu={(e) => onCardMenu(e, c)}
+          title="Drag to play · F: play it face down · V: reveal it · right-click for more"
           {...hover(c)}
         >
           {face(c)}
         </div>
       ))}
       {!cards.length && <div className="tt-hand-empty">Your hand is empty. Keys 1–9 draw that many cards.</div>}
+    </div>
+  );
+}
+
+/** A card's counters as badges in its middle (upright on a rested card), each in its colour. */
+function Counters({ card }: { card: TCard }) {
+  const list = (card.counters ?? []).filter((c) => c.n > 0);
+  if (!list.length) return null;
+  return (
+    <div className={`tt-counters${list.length > 4 ? ' many' : ''}`}>
+      {list.map((c) => (
+        <span key={c.kind} style={{ background: c.color, color: counterInk(c.color) }} title={`${c.n} × ${c.label}`}>
+          {counterText(c)}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** A counter's name, edited in place; saved on Enter, on leaving the box, or when the menu closes. */
+function CounterName({ value, autoFocus, onSave }: { value: string; autoFocus: boolean; onSave: (v: string) => void }) {
+  const [text, setText] = useState(value);
+  const latest = useRef({ text, value, onSave });
+  latest.current = { text, value, onSave };
+  useEffect(() => setText(value), [value]);
+  useEffect(
+    () => () => {
+      const l = latest.current;
+      if (l.text.trim() && l.text.trim() !== l.value) l.onSave(l.text.trim());
+    },
+    [],
+  );
+  const save = () => (text.trim() ? text.trim() !== value && onSave(text.trim()) : setText(value));
+  return (
+    <input
+      className="tt-counter-name"
+      value={text}
+      maxLength={20}
+      autoFocus={autoFocus}
+      onFocus={(e) => autoFocus && e.currentTarget.select()}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={save}
+      onKeyDown={(e) => e.key === 'Enter' && (save(), e.currentTarget.blur())}
+      aria-label="Counter name"
+    />
+  );
+}
+
+/** One counter in the card menu: colour, name, − count +, and its key (or × for your own). */
+function CounterRow(props: { card: TCard; c: Counter; act: (a: TableAction) => void; focus: boolean; onRemember: (t: CounterType) => void }) {
+  const { card, c, act, focus, onRemember } = props;
+  const [colours, setColours] = useState(false);
+  const own = !KEY_OF[c.kind];
+  return (
+    <>
+      <div className="tt-menu-counter">
+        <button
+          type="button"
+          className="tt-swatch"
+          style={{ background: c.color }}
+          onClick={() => setColours((o) => !o)}
+          aria-label={`Colour of ${c.label}`}
+          aria-expanded={colours}
+          title="Choose a colour"
+        />
+        {own ? (
+          <CounterName
+            value={c.label}
+            autoFocus={focus}
+            onSave={(label) => {
+              act({ t: 'counterStyle', id: card.id, kind: c.kind, label });
+              onRemember({ label, color: c.color });
+            }}
+          />
+        ) : (
+          <span>{c.label}</span>
+        )}
+        <button type="button" aria-label={`Remove a ${c.label} counter`} disabled={!c.n} onClick={() => act({ t: 'counter', id: card.id, kind: c.kind, delta: -1 })}>−</button>
+        <b>{c.n}</b>
+        <button type="button" aria-label={`Add a ${c.label} counter`} onClick={() => act({ t: 'counter', id: card.id, kind: c.kind, delta: 1 })}>+</button>
+        {own ? (
+          <button type="button" className="tt-counter-x" aria-label={`Take the ${c.label} counters off`} title="Take this counter off the card" onClick={() => act({ t: 'counterRemove', id: card.id, kind: c.kind })}>×</button>
+        ) : (
+          <kbd>{KEY_OF[c.kind]}</kbd>
+        )}
+      </div>
+      {colours && (
+        <div className="tt-colours" role="group" aria-label={`Colours for ${c.label}`}>
+          {COUNTER_COLORS.map((col) => (
+            <button
+              key={col}
+              type="button"
+              className={col === c.color ? 'on' : undefined}
+              style={{ background: col }}
+              aria-label={col}
+              onClick={() => {
+                act({ t: 'counterStyle', id: card.id, kind: c.kind, color: col });
+                if (own) onRemember({ label: c.label, color: col });
+                setColours(false);
+              }}
+            />
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
+/** Right-click on a card: flip, rest, counters, reveal, and sending it to another zone. */
+function CardMenu(props: {
+  card: ReturnType<typeof findCard>;
+  at: { x: number; y: number };
+  onAct: (a: import('./table').TableAction) => void;
+  onClose: () => void;
+  onShow: (edition: string) => void;
+  counterTypes: CounterType[];
+  onRememberCounter: (t: CounterType) => void;
+  onPoint?: () => void;
+}) {
+  const { card: found, at, onAct, onClose, onShow, counterTypes, onRememberCounter, onPoint } = props;
+  const [adding, setAdding] = useState(false);
+  /** A counter just added, whose name box gets the focus. */
+  const [fresh, setFresh] = useState<string | null>(null);
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState({ left: at.x, top: at.y });
+  // Kept inside the table area.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const box = el?.parentElement;
+    if (!el || !box) return;
+    setPos({ left: Math.max(4, Math.min(at.x, box.clientWidth - el.offsetWidth - 4)), top: Math.max(4, Math.min(at.y, box.clientHeight - el.offsetHeight - 4)) });
+  }, [at.x, at.y, found?.zone, found?.card.counters?.length, adding]);
+  if (!found) return null;
+  const { zone, card } = found;
+  const act = (a: import('./table').TableAction, close = true) => {
+    onAct(a);
+    if (close) onClose();
+  };
+  const send = (to: Zone, label: string, index?: number) => (
+    <button type="button" role="menuitem" onClick={() => act({ t: 'move', id: card.id, to, index })}>
+      {label}
+    </button>
+  );
+  return (
+    <div className="tt-menu tt-card-menu" role="menu" ref={ref} style={pos}>
+      <button type="button" role="menuitem" onClick={() => (onShow(card.edition), onClose())}>Show in the sidebar</button>
+      {zone === 'field' && (
+        <>
+          <button type="button" role="menuitem" onClick={() => act({ t: 'flip', id: card.id })}>{card.faceDown ? 'Turn face up' : 'Turn face down'} <kbd>F</kbd></button>
+          <button type="button" role="menuitem" onClick={() => act({ t: 'rest', id: card.id })}>{card.rested ? 'Wake' : 'Rest'} <kbd>R</kbd></button>
+          <div className="tt-menu-sep" />
+          {cardCounters(card).map((c) => (
+            <CounterRow key={c.kind} card={card} c={c} act={(a) => act(a, false)} focus={fresh === c.kind} onRemember={onRememberCounter} />
+          ))}
+          {(() => {
+            const onCard = new Set(cardCounters(card).map((c) => c.label.toLowerCase()));
+            const offers = counterTypes.filter((t) => !onCard.has(t.label.toLowerCase()));
+            const add = (t: CounterType) => {
+              const kind = 'x' + newCardId();
+              act({ t: 'counter', id: card.id, kind, delta: 1, label: t.label, color: t.color }, false);
+              setAdding(false);
+              return kind;
+            };
+            const makeNew = () => {
+              const used = new Set(cardCounters(card).map((c) => c.color));
+              const color = COUNTER_COLORS.find((c) => !used.has(c)) ?? COUNTER_COLORS[3];
+              let n = 2;
+              while (onCard.has(`counter ${n}`)) n++;
+              setFresh(add({ label: `Counter ${n}`, color }));
+            };
+            return (card.counters?.length ?? 0) >= 12 ? null : !adding ? (
+              <button type="button" className="tt-add-counter" onClick={() => (offers.length ? setAdding(true) : makeNew())} title="Put another kind of counter on this card">
+                + Counter
+              </button>
+            ) : (
+              <div className="tt-counter-offers">
+                {offers.map((t) => (
+                  <button key={t.label} type="button" onClick={() => (add(t), onRememberCounter(t))} style={{ borderColor: t.color }}>
+                    <i style={{ background: t.color }} /> {t.label}
+                  </button>
+                ))}
+                <button type="button" onClick={makeNew}>New counter…</button>
+              </div>
+            );
+          })()}
+        </>
+      )}
+      {(zone === 'hand' || zone === 'memory') && (
+        <button type="button" role="menuitem" onClick={() => act({ t: 'reveal', id: card.id })}>
+          {card.revealed ? 'Stop revealing it' : 'Reveal it to your opponent'} <kbd>V</kbd>
+        </button>
+      )}
+      {zone === 'hand' && (
+        <button type="button" role="menuitem" onClick={() => act({ t: 'flip', id: card.id })}>
+          {card.faceDown ? 'Play it face up' : 'Play it face down'} <kbd>F</kbd>
+          <small>{card.faceDown ? 'it goes down face down' : 'when it goes on the table'}</small>
+        </button>
+      )}
+      {onPoint && (
+        <button type="button" role="menuitem" onClick={onPoint}>Point at it</button>
+      )}
+      <div className="tt-menu-sep" />
+      <div className="tt-menu-head">Put it…</div>
+      {zone !== 'hand' && send('hand', 'Into your hand')}
+      {send('graveyard', 'In the graveyard')}
+      {send('banishment', 'In banishment')}
+      {zone !== 'memory' && send('memory', 'In memory')}
+      {send('main', 'On top of the main deck')}
+      {send('main', 'On the bottom of the main deck', 0)}
     </div>
   );
 }

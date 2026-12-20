@@ -1,5 +1,5 @@
 import { HAND_STRIP, MEMORY, SLOTS, STREAM_H, STREAM_W, memoryX } from './layout';
-import { BOARD_H, BOARD_W, CARD_H, CARD_W, PILES, ZONE_NAMES, type TCard, type TableSide } from './table';
+import { BOARD_H, BOARD_W, CARD_H, CARD_W, PILES, counterInk, counterText, ZONE_NAMES, type TCard, type TableSide } from './table';
 
 /**
  * The other player's view of a tabletop, drawn on a canvas that is sent as the player's
@@ -29,9 +29,28 @@ function corners(x: number, y: number, rested: boolean): Pt[] {
   ];
 }
 
+/** Where hand card `i` of `n` is drawn in the streamed picture (cards as small backs in the strip below the board). */
+export function streamHandSlot(i: number, n: number): { x: number; y: number; w: number; h: number } {
+  const hs = HAND_STRIP;
+  const h = hs.h - 16;
+  const w = (h * CARD_W) / CARD_H;
+  const room = STREAM_W - 260;
+  const step = n > 1 ? Math.min(w + 6, (room - w) / (n - 1)) : 0;
+  const left = 130 + (room - (w + step * Math.max(0, n - 1))) / 2;
+  return { x: left + i * step, y: hs.y + 8, w, h };
+}
+
+const rectCorners = (x: number, y: number, w: number, h: number): Pt[] => [
+  [x, y],
+  [x + w, y],
+  [x + w, y + h],
+  [x, y + h],
+];
+
 /**
  * The face-up card the other player sees at (x, y) in the streamed picture, if any: the front
- * field card there, or the top of the graveyard or banishment. Never a hidden card.
+ * field card there, the top of the graveyard or banishment, or a revealed card in hand or
+ * memory. Never a hidden card.
  */
 export function publicCardAt(side: TableSide, x: number, y: number): { card: TCard; corners: Pt[] } | null {
   for (let i = side.field.length - 1; i >= 0; i--) {
@@ -46,6 +65,21 @@ export function publicCardAt(side: TableSide, x: number, y: number): { card: TCa
     const top = side[z][side[z].length - 1];
     const s = SLOTS[z];
     if (top && !top.faceDown && x >= s.x && x <= s.x + CARD_W && y >= s.y && y <= s.y + CARD_H) return { card: top, corners: corners(s.x, s.y, false) };
+  }
+  // Memory and hand: later cards lie over earlier ones.
+  for (let i = side.memory.length - 1; i >= 0; i--) {
+    const mx = memoryX(i, side.memory.length);
+    if (x >= mx && x <= mx + CARD_W && y >= MEMORY.y && y <= MEMORY.y + CARD_H) {
+      const c = side.memory[i];
+      return c.revealed ? { card: c, corners: corners(mx, MEMORY.y, false) } : null;
+    }
+  }
+  for (let i = side.hand.length - 1; i >= 0; i--) {
+    const r = streamHandSlot(i, side.hand.length);
+    if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) {
+      const c = side.hand[i];
+      return c.revealed ? { card: c, corners: rectCorners(r.x, r.y, r.w, r.h) } : null;
+    }
   }
   return null;
 }
@@ -94,6 +128,45 @@ function drawFace(ctx: CanvasRenderingContext2D, img: CanvasImageSource | null, 
     ctx.fillStyle = '#2a303b';
     ctx.fillRect(x, y, w, h);
   }
+  ctx.restore();
+}
+
+/** A card's counters, stacked in the middle of it (cx, cy), upright even on a rested card, each in its colour. */
+function drawCounters(ctx: CanvasRenderingContext2D, card: TCard, cx: number, cy: number) {
+  const list = (card.counters ?? []).filter((c) => c.n > 0);
+  if (!list.length) return;
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  // Many kinds: smaller badges, so they stay on the card.
+  const h = list.length > 4 ? 22 : 30;
+  ctx.font = `bold ${list.length > 4 ? 15 : 20}px "Segoe UI", system-ui, sans-serif`;
+  const gap = 4;
+  let y = cy - (list.length * h + (list.length - 1) * gap) / 2;
+  for (const c of list) {
+    const text = counterText(c);
+    const w = Math.max(h + 10, ctx.measureText(text).width + 18);
+    ctx.fillStyle = c.color;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+    ctx.lineWidth = 2;
+    roundRect(ctx, cx - w / 2, y, w, h, h / 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = counterInk(c.color);
+    ctx.fillText(text, cx, y + h / 2 + 1);
+    y += h + gap;
+  }
+  ctx.restore();
+}
+
+/** A revealed card: face up, ringed in gold. */
+function drawRevealed(ctx: CanvasRenderingContext2D, img: CanvasImageSource | null, x: number, y: number, w: number, h: number) {
+  drawFace(ctx, img, x, y, w, h);
+  ctx.save();
+  ctx.strokeStyle = '#f2c14e';
+  ctx.lineWidth = 3;
+  roundRect(ctx, x - 1.5, y - 1.5, w + 3, h + 3, Math.max(4, w * 0.07));
+  ctx.stroke();
   ctx.restore();
 }
 
@@ -150,7 +223,11 @@ export function drawPublicView(ctx: CanvasRenderingContext2D, side: TableSide, i
     label(ctx, ZONE_NAMES[z], pile.length, x, y + CARD_H + 4);
   }
 
-  side.memory.forEach((_, i) => drawBack(ctx, images.back, memoryX(i, side.memory.length), MEMORY.y, CARD_W, CARD_H));
+  side.memory.forEach((c, i) => {
+    const x = memoryX(i, side.memory.length);
+    if (c.revealed) drawRevealed(ctx, images.face(c.edition), x, MEMORY.y, CARD_W, CARD_H);
+    else drawBack(ctx, images.back, x, MEMORY.y, CARD_W, CARD_H);
+  });
   label(ctx, 'Memory', side.memory.length, MEMORY.x, MEMORY.y + CARD_H + 4);
 
   for (const c of side.field) {
@@ -163,6 +240,7 @@ export function drawPublicView(ctx: CanvasRenderingContext2D, side: TableSide, i
     if (c.faceDown) drawBack(ctx, images.back, -CARD_W / 2, -CARD_H / 2, CARD_W, CARD_H);
     else drawFace(ctx, images.face(c.edition), -CARD_W / 2, -CARD_H / 2, CARD_W, CARD_H);
     ctx.restore();
+    drawCounters(ctx, c, c.x + CARD_W / 2, c.y + CARD_H / 2);
   }
 
   // The hand, as backs.
@@ -173,10 +251,9 @@ export function drawPublicView(ctx: CanvasRenderingContext2D, side: TableSide, i
   ctx.fillRect(0, hs.y, STREAM_W, 1);
   const n = side.hand.length;
   label(ctx, 'Hand', n, 20, hs.y + hs.h / 2 - 9);
-  const ch = hs.h - 16;
-  const cw = (ch * CARD_W) / CARD_H;
-  const room = STREAM_W - 260;
-  const step = n > 1 ? Math.min(cw + 6, (room - cw) / (n - 1)) : 0;
-  const left = 130 + (room - (cw + step * Math.max(0, n - 1))) / 2;
-  for (let i = 0; i < n; i++) drawBack(ctx, images.back, left + i * step, hs.y + 8, cw, ch);
+  side.hand.forEach((c, i) => {
+    const r = streamHandSlot(i, n);
+    if (c.revealed) drawRevealed(ctx, images.face(c.edition), r.x, r.y, r.w, r.h);
+    else drawBack(ctx, images.back, r.x, r.y, r.w, r.h);
+  });
 }
