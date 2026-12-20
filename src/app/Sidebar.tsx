@@ -31,6 +31,8 @@ interface Props {
   extraTools?: ReactNode;
   /** Shown under the card area (multiplayer: the chat log). */
   footer?: ReactNode;
+  /** How the last scan found its card ("Border search · 34 ms"). */
+  scanInfo?: string | null;
 }
 
 const imageOf = (c: ShownCard) => IMAGE_HOST + c.entry.img;
@@ -85,6 +87,7 @@ export function Sidebar(props: Props) {
             </div>
           </div>
         )}
+        {!searchOpen && current && props.scanInfo && <div className="scan-info">Found by {props.scanInfo}</div>}
       </div>
       {history.length > 1 && (
         <div className="history">

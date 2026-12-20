@@ -2,6 +2,7 @@ import type { CV } from './cvTypes';
 import { detectAllCards, detectCardCandidates, type RawImage } from './pipeline';
 import { cardScore, insideQuad, maxCornerShift, type Quad } from './quad';
 import type { Point } from '../geometry';
+import { findCardByBorder } from './borderSearch';
 
 /**
  * Click-to-scan: find the outlines of the card under a point in a camera frame.
@@ -90,4 +91,28 @@ export function rawRegionReader(img: RawImage): RegionReader {
     }
     return { data: out, width: dw, height: dh };
   };
+}
+
+/**
+ * The experimental border search (borderSearch.ts) over a frame: a window around the click
+ * first (cards look biggest there), then the whole frame (a card too big for the window).
+ * Outlines in frame pixels, best first.
+ */
+export function locateCardQuadsByBorder(read: RegionReader, frameW: number, frameH: number, point: Point, max = 4): Quad[] {
+  const short = Math.min(frameW, frameH);
+  const tries: { side: number | null; maxSide: number }[] = [
+    { side: Math.round(short * 0.8), maxSide: 720 },
+    { side: null, maxSide: 960 },
+  ];
+  for (const t of tries) {
+    const w = t.side ?? frameW;
+    const h = t.side ?? frameH;
+    const x = t.side ? clamp(Math.round(point.x - w / 2), 0, frameW - w) : 0;
+    const y = t.side ? clamp(Math.round(point.y - h / 2), 0, frameH - h) : 0;
+    const s = Math.min(1, t.maxSide / Math.max(w, h));
+    const img = read(x, y, w, h, s);
+    const quads = findCardByBorder(img, { x: (point.x - x) * s, y: (point.y - y) * s }, { max });
+    if (quads.length) return quads.map((q) => q.map((p) => ({ x: p.x / s + x, y: p.y / s + y })) as Quad);
+  }
+  return [];
 }

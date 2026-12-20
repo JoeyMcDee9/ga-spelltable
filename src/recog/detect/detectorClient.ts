@@ -1,5 +1,5 @@
 import type { RawImage } from './pipeline';
-import type { FromWorker, ToWorker } from './protocol';
+import type { DetectMethod, FromWorker, ToWorker } from './protocol';
 import type { Quad } from './quad';
 import type { Point } from '../geometry';
 
@@ -12,6 +12,8 @@ export interface LocateResult {
   /** Each outline flattened to a 500x700 portrait card image. */
   images: RawImage[];
   ms: number;
+  /** Which method found them (a border search that found nothing falls back to classic). */
+  method: DetectMethod;
 }
 
 /** Promise wrapper around the OpenCV detection worker. One shared instance per page. */
@@ -37,7 +39,7 @@ export class Detector {
       if (!p) return;
       this.pending.delete(m.id!);
       if (m.type === 'error') p.reject(new Error(m.message));
-      else if (m.type === 'locate') (p.resolve as (r: LocateResult) => void)({ quads: m.quads, images: m.images, ms: m.ms });
+      else if (m.type === 'locate') (p.resolve as (r: LocateResult) => void)({ quads: m.quads, images: m.images, ms: m.ms, method: m.method });
     };
     this.worker.onerror = (e) => {
       const err = new Error(e.message || 'Detector worker crashed');
@@ -56,8 +58,8 @@ export class Detector {
   }
 
   /** Find and flatten the card under `point` (frame pixels). The frame is transferred (unusable afterwards). */
-  locate(frame: ImageBitmap, point: Point): Promise<LocateResult> {
-    return this.call({ type: 'locate', frame, point });
+  locate(frame: ImageBitmap, point: Point, method: DetectMethod = 'classic'): Promise<LocateResult> {
+    return this.call({ type: 'locate', frame, point, method });
   }
 }
 
