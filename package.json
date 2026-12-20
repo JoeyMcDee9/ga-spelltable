@@ -2,7 +2,7 @@
   "name": "archived-historia",
   "productName": "Archived Historia",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Click cards on a webcam view to identify Grand Archive cards; built for streaming through OBS.",
   "author": {
     "name": "Archived Historia"
@@ -18,8 +18,9 @@
     "sync-data": "node scripts/sync-data.mjs",
     "app:dev": "node scripts/electron-dev.mjs",
     "app:start": "npm run build && electron .",
-    "dist:win": "npm run build && electron-builder --win",
-    "dist:linux": "npm run build && electron-builder --linux",
+    "dist:win": "npm run build && electron-builder --win --publish never",
+    "dist:linux": "npm run build && electron-builder --linux --publish never",
+    "release:win": "npm run dist:win && node scripts/release.mjs",
     "signal": "node server/signal.mjs",
     "signal:cf-dev": "cd server && npx wrangler@4 dev --port 8790",
     "signal:deploy": "cd server && npx wrangler@4 deploy",
@@ -49,6 +50,14 @@
     "directories": {
       "output": "release"
     },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "JoeyMcDee9",
+        "repo": "ga-spelltable",
+        "releaseType": "release"
+      }
+    ],
     "files": [
       "dist/**/*",
       "electron/**/*",
@@ -60,6 +69,7 @@
       ]
     },
     "nsis": {
+      "artifactName": "Archived-Historia-Setup-${version}.${ext}",
       "oneClick": false,
       "allowToChangeInstallationDirectory": true
     },
@@ -71,5 +81,8 @@
       "category": "Game",
       "maintainer": "Archived Historia"
     }
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
   }
 }

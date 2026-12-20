@@ -561,3 +561,7 @@ button.primary:hover { filter: brightness(1.08); }
 .room-row .watch-btn:hover:not(:disabled), .code-row .watch-btn:hover { border-color: #9fb7e8; }
 .room-row-live { color: #e8908f; font-weight: 700; text-transform: uppercase; font-size: 11px; letter-spacing: 0.05em; margin-right: 2px; }
 .allow-spectators { font-size: 14px; color: var(--text); display: flex; align-items: center; gap: 8px; }
+
+/* Update ready (desktop app) */
+.update-banner { position: fixed; right: 16px; bottom: 16px; z-index: 50; display: flex; align-items: center; gap: 12px; background: var(--panel-2); border: 1px solid #3a4352; border-radius: 10px; padding: 10px 12px 10px 16px; box-shadow: 0 8px 24px #0008; font-size: 14px; }
+.update-banner button { padding: 7px 14px; }

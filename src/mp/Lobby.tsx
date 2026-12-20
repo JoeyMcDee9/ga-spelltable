@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { UpdateBanner } from '../app/UpdateBanner';
 import { loadSessionProfile, MAX_NAME_LENGTH, sanitizeName, saveSessionProfile } from '../profile/profile';
 import { LobbyClient, type LobbyStatus, type PublicRoom } from './net/lobbyClient';
 import { generateRoomCode, normalizeRoomCode } from './net/roomCode';
@@ -131,6 +132,7 @@ export function Lobby({ onStart, onHome, initialCode = '', notice }: Props) {
 
   return (
     <div className="lobby">
+      <UpdateBanner />
       <button type="button" className="lobby-back" onClick={onHome}>
         ← Main menu
       </button>
