@@ -111,3 +111,55 @@
 .tt-viewer-head .tt-peek-done { border-color: var(--accent); color: var(--accent); padding: 6px 18px; }
 .tt-markers { position: absolute; left: 0; top: 0; z-index: 40; overflow: visible; }
 .tt-pile-tools[hidden] { display: none; }
+
+/* Counters, revealed cards, the card menu, the large picture */
+.tt-counters { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 4px; pointer-events: none; }
+.tt-field.rested .tt-counters { transform: translate(-50%, -50%) rotate(-90deg); }
+.tt-counters span {
+  min-width: 40px; height: 30px; padding: 0 9px; box-sizing: border-box; border-radius: 15px; border: 2px solid rgba(255, 255, 255, 0.85);
+  color: #fff; font-weight: 700; font-size: 20px; line-height: 26px; text-align: center; white-space: nowrap; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+}
+.tt-hand-card .tt-counters span { transform: scale(0.8); }
+.tt-shown {
+  position: absolute; left: 0; right: 0; top: 0; padding: 3px 0; text-align: center; font-size: 12px; font-weight: 700;
+  background: rgba(242, 193, 78, 0.92); color: #1a1406; border-radius: 7px 7px 0 0; pointer-events: none;
+}
+.tt-card:has(.tt-shown) { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tt-toolbar button:disabled { opacity: 0.45; cursor: default; border-color: #3a4352; }
+
+.tt-card-menu { min-width: 250px; margin: 0; }
+.tt-menu kbd { float: right; margin-left: 14px; color: #64748b; font: 12px ui-monospace, Consolas, monospace; border: 1px solid #3a4352; border-radius: 4px; padding: 0 5px; }
+.tt-menu button small { display: block; color: #64748b; font-size: 12px; }
+.tt-menu-sep { height: 1px; background: #2c3340; margin: 5px 4px; }
+.tt-menu-head { color: #64748b; font-size: 12px; padding: 2px 10px; text-transform: uppercase; letter-spacing: 0.04em; }
+.tt-menu-counter { display: flex; align-items: center; gap: 6px; padding: 3px 10px; font-size: 14px; }
+.tt-menu-counter > span { flex: 1; }
+.tt-menu .tt-menu-counter button { width: 28px; height: 26px; padding: 0; text-align: center; border: 1px solid #3a4352; font-size: 16px; line-height: 1; }
+.tt-menu .tt-menu-counter button:disabled { opacity: 0.4; cursor: default; }
+.tt-menu-counter b { min-width: 22px; text-align: center; }
+.tt-menu-counter kbd { margin-left: 4px; }
+
+.tt-zoom { position: absolute; top: 12px; z-index: 15; height: min(calc(100% - 24px), 560px); aspect-ratio: 120 / 168; pointer-events: none; border-radius: 14px; box-shadow: 0 14px 40px rgba(0, 0, 0, 0.7); }
+.tt-zoom.left { left: 12px; }
+.tt-zoom.right { right: 12px; }
+.tt-zoom img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; display: block; }
+.tt-zoom .tt-counters { top: 36%; transform: translate(-50%, -50%) scale(1.4); }
+
+/* Your own counters and their colours */
+.tt-card-menu { max-height: calc(100% - 8px); overflow-y: auto; scrollbar-width: thin; }
+.tt-counters.many { gap: 3px; }
+.tt-counters.many span { height: 22px; min-width: 32px; font-size: 15px; line-height: 18px; padding: 0 7px; }
+.tt-menu .tt-menu-counter .tt-swatch { width: 16px; height: 16px; padding: 0; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.8); flex: none; }
+.tt-menu .tt-menu-counter .tt-swatch:hover { background: inherit; outline: 2px solid var(--accent); }
+.tt-menu-counter > .tt-counter-name {
+  flex: 1; min-width: 0; width: 0; background: var(--panel-2); color: var(--text); border: 1px solid #3a4352; border-radius: 5px; padding: 2px 6px; font: inherit; font-size: 14px;
+}
+.tt-menu .tt-menu-counter .tt-counter-x { border: none; color: #64748b; width: 22px; margin-left: 2px; }
+.tt-menu .tt-menu-counter .tt-counter-x:hover { color: var(--bad); background: none; }
+.tt-colours { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 10px 6px 34px; }
+.tt-menu .tt-colours button { width: 20px; height: 20px; padding: 0; border-radius: 50%; border: 2px solid transparent; }
+.tt-menu .tt-colours button.on, .tt-menu .tt-colours button:hover { border-color: #fff; }
+.tt-menu .tt-add-counter { color: var(--accent); margin: 2px 4px 0; padding: 5px 6px; }
+.tt-counter-offers { display: flex; flex-wrap: wrap; gap: 5px; padding: 4px 8px; }
+.tt-menu .tt-counter-offers button { border: 1px solid #3a4352; padding: 3px 8px; font-size: 13px; border-radius: 12px; }
+.tt-counter-offers i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 3px; vertical-align: 0; }

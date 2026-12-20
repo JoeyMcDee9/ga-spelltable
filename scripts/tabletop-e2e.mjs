@@ -86,6 +86,7 @@ try {
   await a.eval(`(() => { const t = document.querySelector('.tt-decks textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t, ${JSON.stringify(DECK)}); t.dispatchEvent(new Event('input', { bubbles: true })); })()`);
   await a.click('.tt-import');
   check(await a.waitFor(`document.querySelectorAll('.tt-field').length === 1 && document.querySelectorAll('.tt-hand-card').length === 0`), 'A starts a game: champion on the field, empty hand');
+  check(await a.waitFor(`JSON.parse(localStorage.getItem('archived-historia.table')).side.field[0]?.faceDown === true`, 5000), 'the champion starts face down');
 
   // 7 draws seven, and doesn't switch A's view (1–4 pick views in a match).
   await a.key('7', 'Digit7', 55);
@@ -108,7 +109,7 @@ try {
   await sleep(500);
   const side = await a.eval(`JSON.parse(localStorage.getItem('archived-historia.table')).side`);
   const up = side.field.find((x) => !x.faceDown && x.id !== champion);
-  const down = side.field.find((x) => x.faceDown);
+  const down = side.field.find((x) => x.faceDown && x.id !== champion);
   check(!!up && !!down && side.hand.length === 7, 'A has a face-up and a face-down card on the field');
   const nameOf = (card) => a.eval(`(async () => (await (await fetch('index/cards-v1.json')).json()).entries.find((e) => e.e === ${JSON.stringify(card.edition)}).n)()`);
   const upName = await nameOf(up);
@@ -137,6 +138,34 @@ try {
     !(await b.eval(`document.body.innerText.includes(${JSON.stringify(downName)})`)) || downName === upName,
     `the face-down card's name ("${downName}") never shows on B's screen`,
   );
+
+  // A puts two buff counters on the face-up card and reveals the last card in hand: B can click that card on A's video and see it.
+  const upAt = await a.eval(boardPoint(up.x + 60, up.y + 84));
+  await a.hover(upAt.x, upAt.y);
+  await a.key('b', 'KeyB', 66);
+  await a.key('b', 'KeyB', 66);
+  const last = await a.eval(`(() => { const l = document.querySelectorAll('.tt-hand-card'); const r = l[l.length - 1].getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+  await a.hover(last.x, last.y);
+  await a.key('v', 'KeyV', 86);
+  await sleep(500);
+  const side2 = await a.eval(`JSON.parse(localStorage.getItem('archived-historia.table')).side`);
+  check(side2.field.find((x) => x.id === up.id)?.counters?.find((c) => c.kind === 'buff')?.n === 2, 'the B key puts buff counters on the card under the pointer');
+  const shown = side2.hand.filter((x) => x.revealed);
+  check(shown.length === 1 && shown[0].id === side2.hand[side2.hand.length - 1].id, 'V reveals the card in hand under the pointer');
+  const shownName = await nameOf(shown[0]);
+  // The last of seven hand cards in the streamed picture (as tableCanvas streamHandSlot lays them out).
+  const n = side2.hand.length;
+  const hw = 84 * 120 / 168, step = Math.min(hw + 6, (1340 - hw) / (n - 1)), left = 130 + (1340 - (hw + step * (n - 1))) / 2;
+  await sleep(600);
+  pt = await b.tilePoint('host', (left + step * (n - 1) + hw / 2) / 1600, 850 / 900);
+  await b.mouse(pt.x, pt.y);
+  check(await b.waitFor(`${text('.card-view h2')} === ${JSON.stringify(shownName)}`, 10000), `B identifies A's revealed hand card ("${shownName}")`);
+  await b.shot('tt-2b-bob-sees-counters-and-reveal');
+
+  // Ctrl+Z undoes the reveal.
+  await a.eval(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true }))`);
+  await sleep(500);
+  check(!(await a.eval(`JSON.parse(localStorage.getItem('archived-historia.table')).side.hand.some((x) => x.revealed)`)), 'Ctrl+Z undoes the reveal');
 
   // Pointing both ways.
   pt = await b.tilePoint('host', 0.5, 0.4);

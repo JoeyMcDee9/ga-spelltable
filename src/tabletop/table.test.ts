@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import type { CardMetaFile } from '../data/cardMeta';
 import type { IndexEntry } from '../recog/match/types';
 import { buildLookup, parseDeckList } from './deckList';
-import { SLOTS } from './layout';
-import { publicCardAt } from './tableCanvas';
-import { applyTable, CHAMPION_SPOT, emptySide, freeSpot, isTableSide, setupGame, type TCard, type TableSide } from './table';
+import { MEMORY, SLOTS, memoryX } from './layout';
+import { publicCardAt, streamHandSlot } from './tableCanvas';
+import { applyTable, cardCounters, CHAMPION_SPOT, cleanSide, counterText, emptySide, freeSpot, isTableSide, setupGame, type TCard, type TableSide } from './table';
 
 const card = (id: string, extra: Partial<TCard> = {}): TCard => ({ id, key: `k-${id}`, edition: `e-${id}`, faceDown: false, rested: false, x: 0, y: 0, ...extra });
 const seeded = (seed = 1) => () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
@@ -103,15 +103,92 @@ describe('table moves', () => {
   });
 });
 
+describe('counters and revealing', () => {
+  const side = (): TableSide => ({ ...emptySide(), field: [card('f1', { x: 300, y: 200 })], hand: [card('h1'), card('h2')], memory: [card('m1', { faceDown: true })] });
+
+  it('adds and removes counters on field cards only, never below zero', () => {
+    let s = applyTable(side(), { t: 'counter', id: 'f1', kind: 'buff', delta: 1 });
+    s = applyTable(s, { t: 'counter', id: 'f1', kind: 'buff', delta: 1 });
+    s = applyTable(s, { t: 'counter', id: 'f1', kind: 'damage', delta: 3 });
+    const counts = (x: TableSide) => Object.fromEntries((x.field[0].counters ?? []).map((c) => [c.kind, c.n]));
+    expect(counts(s)).toEqual({ buff: 2, damage: 3 });
+    s = applyTable(s, { t: 'counter', id: 'f1', kind: 'damage', delta: -5 });
+    expect(counts(s)).toEqual({ buff: 2 });
+    expect(applyTable(s, { t: 'counter', id: 'f1', kind: 'other', delta: -1 })).toBe(s);
+    expect(applyTable(s, { t: 'counter', id: 'h1', kind: 'buff', delta: 1 })).toBe(s);
+    s = applyTable(s, { t: 'counter', id: 'f1', kind: 'buff', delta: -2 });
+    expect(s.field[0].counters).toBeUndefined();
+  });
+
+  it('keeps counters while moving on the field and drops them when the card leaves it', () => {
+    let s = applyTable(side(), { t: 'counter', id: 'f1', kind: 'other', delta: 2 });
+    s = applyTable(s, { t: 'move', id: 'f1', to: 'field', x: 600, y: 300 });
+    expect(s.field[0].counters?.map((c) => [c.kind, c.n])).toEqual([['other', 2]]);
+    s = applyTable(s, { t: 'move', id: 'f1', to: 'graveyard' });
+    s = applyTable(s, { t: 'move', id: 'f1', to: 'field', x: 0, y: 0 });
+    expect(s.field[0].counters).toBeUndefined();
+  });
+
+  it("adds the player's own counters with a name and colour, and recolours any counter", () => {
+    let s = applyTable(side(), { t: 'counter', id: 'f1', kind: 'xmine', delta: 1 });
+    expect(s.field[0].counters).toBeUndefined(); // no name: not added
+    s = applyTable(s, { t: 'counter', id: 'f1', kind: 'xmine', delta: 1, label: '  Enlighten ', color: '#7e22ce' });
+    s = applyTable(s, { t: 'counter', id: 'f1', kind: 'xmine', delta: 2 });
+    expect(s.field[0].counters).toEqual([{ kind: 'xmine', n: 3, label: 'Enlighten', color: '#7e22ce' }]);
+    expect(counterText(s.field[0].counters![0])).toBe('3 Enlighten');
+    // Your own counter stays at 0 (until taken off); a built-in one recoloured stays too.
+    s = applyTable(s, { t: 'counter', id: 'f1', kind: 'xmine', delta: -9 });
+    expect(s.field[0].counters?.[0].n).toBe(0);
+    s = applyTable(s, { t: 'counterStyle', id: 'f1', kind: 'buff', color: '#ca8a04' });
+    s = applyTable(s, { t: 'counterStyle', id: 'f1', kind: 'xmine', label: 'Lore', color: 'red' });
+    expect(cardCounters(s.field[0]).map((c) => [c.label, c.n, c.color])).toEqual([
+      ['Buff', 0, '#ca8a04'],
+      ['Damage', 0, '#991b1b'],
+      ['Counter', 0, '#334155'],
+      ['Lore', 0, '#7e22ce'],
+    ]);
+    s = applyTable(s, { t: 'counterRemove', id: 'f1', kind: 'xmine' });
+    s = applyTable(s, { t: 'counterStyle', id: 'f1', kind: 'buff', color: '#166534' });
+    expect(s.field[0].counters).toBeUndefined();
+  });
+
+  it('brings saved counters from the old form and drops broken ones', () => {
+    const old = { ...emptySide(), field: [card('a', { counters: { buff: 2, damage: 'x' } as never }), card('b', { counters: [{ kind: 'q', n: 4, label: 'Q', color: 'nope' }] as never })] };
+    const s = cleanSide(old);
+    expect(s.field[0].counters).toEqual([{ kind: 'buff', n: 2, label: 'Buff', color: '#166534' }]);
+    expect(s.field[1].counters).toEqual([{ kind: 'q', n: 4, label: 'Q', color: '#1d4ed8' }]);
+  });
+
+  it('reveals cards in hand and memory until they move', () => {
+    let s = applyTable(side(), { t: 'reveal', id: 'h2' });
+    s = applyTable(s, { t: 'reveal', id: 'm1' });
+    expect(s.hand[1].revealed).toBe(true);
+    expect(s.memory[0]).toMatchObject({ revealed: true, faceDown: true });
+    expect(applyTable(s, { t: 'reveal', id: 'f1' })).toBe(s);
+    expect(applyTable(s, { t: 'reveal', id: 'h2' }).hand[1].revealed).toBe(false);
+    s = applyTable(s, { t: 'move', id: 'h2', to: 'memory' });
+    expect(s.memory[1].revealed).toBeUndefined();
+  });
+
+  it('lets the opponent identify revealed cards in hand and memory, and only those', () => {
+    const s = applyTable(applyTable(side(), { t: 'reveal', id: 'h2' }), { t: 'reveal', id: 'm1' });
+    const slot = (i: number) => streamHandSlot(i, 2);
+    expect(publicCardAt(s, slot(1).x + slot(1).w - 5, slot(1).y + 20)?.card.id).toBe('h2');
+    expect(publicCardAt(s, slot(0).x + 5, slot(0).y + 20)).toBeNull();
+    expect(publicCardAt(s, memoryX(0, 1) + 50, MEMORY.y + 50)?.card.id).toBe('m1');
+    expect(publicCardAt(side(), memoryX(0, 1) + 50, MEMORY.y + 50)).toBeNull();
+  });
+});
+
 describe('new game', () => {
-  it('puts the starting champion on the field and draws nothing', () => {
+  it('puts the starting champion on the field face down and draws nothing', () => {
     let n = 0;
     const s = setupGame(
       { material: [{ key: 'regalia', edition: 'r', qty: 1 }, { key: 'champ0', edition: 'c0', qty: 1 }, { key: 'champ1', edition: 'c1', qty: 1 }], main: [{ key: 'x', edition: 'ex', qty: 40 }] },
       { isStartingChampion: (k) => k === 'champ0', rng: seeded(3), newId: () => `id${n++}` },
     );
     expect(s.field).toHaveLength(1);
-    expect(s.field[0]).toMatchObject({ key: 'champ0', faceDown: false });
+    expect(s.field[0]).toMatchObject({ key: 'champ0', faceDown: true, ...CHAMPION_SPOT });
     expect(s.material.map((c) => c.key)).toEqual(['regalia', 'champ1']);
     expect(s.hand).toHaveLength(0);
     expect(s.main).toHaveLength(40);

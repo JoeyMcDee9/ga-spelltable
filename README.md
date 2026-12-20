@@ -63,12 +63,19 @@ The camera button at the top of the sidebar lists your cameras. With no camera c
 No webcam? Open the camera menu and choose **Virtual tabletop**. You play on an on-screen board laid out like Grand Archive's play area: the main deck, graveyard and banishment on the left, the material deck on the right, memory along your edge, and the field in between.
 
 - **Decks:** open the deck menu (top right) and paste a deck list: Omnidex text from shoutatyourdecks.com or ga-scanner's "Copy deck list", or any `4 Card Name` lines. You can also open a .txt file. Decks are kept on this PC.
-- **New game:** shuffles the main deck and puts your level 0 champion on the field. Nothing is drawn: draw your hand yourself (`7`) when you're ready.
+- **New game:** shuffles the main deck and puts your level 0 champion on the field face down: press `F` on it to turn it up when the game begins. Nothing is drawn: draw your hand yourself (`7`) when you're ready.
 - **Drag** any card: from your hand, the field, memory, the top of a pile, or a pile you're looking through.
 - **Keys:** `1`–`9` draw that many. With the pointer on a card, `F` flips it and `R` rests it.
+- **Right-click a card** (field, hand or memory) for everything you can do to it: flip, rest, counters, reveal, point at it, or put it in your hand, graveyard, banishment, memory, or on the top or bottom of your deck.
+- **Counters** on field cards: with the pointer on the card, `B` adds a buff counter, `D` damage and `C` a plain counter; hold Shift to take one off. They show on the card for you and your opponent, and go away when the card leaves the field.
+  - **Your own kinds:** right-click the card and press **+ Counter**, then name it (Enlighten, Durability…). Counter kinds you've made are offered again under + Counter on other cards; × takes one off the card.
+  - **Colours:** click the dot beside any counter in that menu to colour it.
+- **Reveal:** `V` on a card in your hand or memory shows it to your opponent (ringed in gold, and they can click it to read it) until you press `V` again or it moves.
+- **Undo:** `Ctrl+Z` undoes your last move and `Ctrl+Y` redoes it (also buttons at the top right), up to 100 moves back.
+- **Zoom:** point at a card and a large picture of it appears on the other side of the table. The **Zoom** button turns this off.
 - **Face down:** press `F` on a card in your hand before you play it. You still see a face-down card, marked "Face down".
 - **Piles:** click the material deck, graveyard or banishment to look through it. Point at the main deck for Draw, Glimpse, Shuffle and Search, or double-click it to draw (right-click it for the same menu). **Glimpse** shows the top cards of your deck, as many as you choose: drag them into a new order or to the bottom row, then press Done.
-- **Card back:** choose any picture as your sleeve in the deck menu.
+- **Card back:** the official Grand Archive back, or choose any picture as your sleeve in the deck menu.
 - Click a card to read it in the sidebar.
 - **Make a card:** search for any card (`/`) and press **+ Field** beside it (or Shift+Enter), or **+ Add to my field** under a card you're reading. It goes face up on a free spot of your field: for tokens, or anything an effect creates. In a match your opponent sees it like any other card.
 
@@ -120,8 +127,8 @@ Players meet in the **lobby**. Create a **public** room (give it a name, and it'
 - **Leaving:** if a player leaves or their app crashes, they can rejoin with the same code. The game state comes back from the host.
 
 ### Virtual tabletop in a match
-A player without a camera chooses **Virtual tabletop** in the camera menu. They play on it in their own tile. Their opponent, and any spectators, receive it as that player's video, drawn the way the opponent should see it: the hand, memory, decks and face-down cards show only the card back (their sleeve).
-- When someone clicks a card on that video, the tabletop player's app answers from the game itself rather than reading the picture. The answer is exact, and it never names a face-down or hidden card.
+A player without a camera chooses **Virtual tabletop** in the camera menu. They play on it in their own tile. Their opponent, and any spectators, receive it as that player's video, drawn the way the opponent should see it: the hand, memory, decks and face-down cards show only the card back (their sleeve). Counters show, and so do cards they reveal.
+- When someone clicks a card on that video, the tabletop player's app answers from the game itself rather than reading the picture. The answer is exact, and it never names a face-down or hidden card. Revealed cards in hand or memory can be clicked too.
 - Pointing (right-click) works on the tabletop both ways.
 - On the tabletop the number keys draw cards, so use the left rail to change view.
 - `npm run test:tabletop` checks all of this with one player on the tabletop and the other on a fake camera.

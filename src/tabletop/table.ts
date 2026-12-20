@@ -42,6 +42,54 @@ export interface TCard {
   /** Top-left corner on the board. Field only. */
   x: number;
   y: number;
+  /** Counters on it (field only). Absent: none. */
+  counters?: Counter[];
+  /** Shown to the opponent while in your hand or memory (until it moves). */
+  revealed?: boolean;
+}
+
+/** One type of counter on a card: how many, its name and its colour. */
+export interface Counter {
+  /** 'buff', 'damage', 'other' (the built-in ones), or a made-up id for the player's own. */
+  kind: string;
+  n: number;
+  label: string;
+  /** "#rrggbb". */
+  color: string;
+}
+
+/** The counters every card offers (keys B, D, C): buff counters, damage, and a plain counter. */
+export const BUILTIN_COUNTERS: Omit<Counter, 'n'>[] = [
+  { kind: 'buff', label: 'Buff', color: '#166534' },
+  { kind: 'damage', label: 'Damage', color: '#991b1b' },
+  { kind: 'other', label: 'Counter', color: '#334155' },
+];
+/** Colours to choose from for counters. */
+export const COUNTER_COLORS = ['#166534', '#991b1b', '#334155', '#1d4ed8', '#7e22ce', '#be185d', '#c2410c', '#ca8a04', '#0f766e', '#e2e8f0'];
+const MAX_COUNTERS = 12;
+const isColor = (c: unknown): c is string => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c);
+const cleanLabel = (l: unknown) => (typeof l === 'string' ? l.replace(/\s+/g, ' ').trim().slice(0, 20) : '');
+const builtin = (kind: string) => BUILTIN_COUNTERS.find((b) => b.kind === kind);
+
+/** A card's counters for its menu: the built-in ones (at 0 if absent) first, then the player's own. */
+export function cardCounters(card: TCard): Counter[] {
+  const own = card.counters ?? [];
+  return [...BUILTIN_COUNTERS.map((b) => own.find((c) => c.kind === b.kind) ?? { ...b, n: 0 }), ...own.filter((c) => !builtin(c.kind))];
+}
+
+/** A counter's badge text: "+2" (buff), "2 dmg", "2", or "2 Enlighten" for the player's own. */
+export function counterText(c: Counter): string {
+  if (c.kind === 'buff') return `+${c.n}`;
+  if (c.kind === 'damage') return `${c.n} dmg`;
+  if (c.kind === 'other') return String(c.n);
+  return `${c.n} ${c.label.length > 10 ? c.label.slice(0, 9) + '…' : c.label}`;
+}
+
+/** Dark text on light counter colours, white on the rest. */
+export function counterInk(color: string): string {
+  const v = parseInt(color.slice(1), 16);
+  const lum = 0.299 * ((v >> 16) & 255) + 0.587 * ((v >> 8) & 255) + 0.114 * (v & 255);
+  return lum > 150 ? '#111827' : '#fff';
 }
 
 export type TableSide = Record<Zone, TCard[]>;
@@ -60,6 +108,17 @@ export type TableAction =
   | { t: 'shuffle'; zone: PileZone }
   /** Wake every rested card. */
   | { t: 'wakeAll' }
+  /**
+   * Add (or, negative, remove) counters on a field card. A kind the card doesn't have yet is
+   * added: a built-in one as it comes, another one only with a label (and a colour).
+   */
+  | { t: 'counter'; id: string; kind: string; delta: number; label?: string; color?: string }
+  /** Rename or recolour a type of counter on a card. */
+  | { t: 'counterStyle'; id: string; kind: string; label?: string; color?: string }
+  /** Take a type of counter off a card altogether. */
+  | { t: 'counterRemove'; id: string; kind: string }
+  /** Show a card in hand or memory to the opponent, or stop showing it. */
+  | { t: 'reveal'; id: string }
   /**
    * Put looked-at main deck cards back: `top` on top (first listed on the very top), `bottom`
    * at the bottom (last listed at the very bottom). Cards no longer in the deck are skipped.
@@ -114,8 +173,11 @@ export function applyTable(side: TableSide, a: TableAction, rng: Rng = Math.rand
       const found = findCard(side, a.id);
       if (!found) return side;
       const { zone: from, card } = found;
+      // Leaving the field, a card loses its counters; moving at all, it's no longer revealed.
+      const { counters, revealed: _revealed, ...rest } = card;
       const moved: TCard = {
-        ...card,
+        ...rest,
+        ...(a.to === 'field' && from === 'field' && counters ? { counters } : {}),
         faceDown: faceDownIn(a.to, from, card),
         rested: a.to === 'field' ? card.rested : false,
         x: a.to === 'field' ? clamp(a.x ?? card.x, 0, BOARD_W - CARD_W) : 0,
@@ -145,6 +207,44 @@ export function applyTable(side: TableSide, a: TableAction, rng: Rng = Math.rand
     }
     case 'shuffle':
       return { ...side, [a.zone]: shuffled(side[a.zone], rng) };
+    case 'counter':
+    case 'counterStyle':
+    case 'counterRemove': {
+      const card = side.field.find((c) => c.id === a.id);
+      if (!card || typeof a.kind !== 'string' || !a.kind || a.kind.length > 40) return side;
+      const list = card.counters ?? [];
+      const at = list.findIndex((c) => c.kind === a.kind);
+      if (a.t === 'counterRemove') return at < 0 ? side : withCounters(side, card, list.filter((_, i) => i !== at));
+      let cur = list[at];
+      if (!cur) {
+        const b = builtin(a.kind);
+        const label = cleanLabel(a.label);
+        if (!b && !label) return side;
+        if (list.length >= MAX_COUNTERS) return side;
+        cur = b ? { ...b, n: 0 } : { kind: a.kind, n: 0, label, color: isColor(a.color) ? a.color : COUNTER_COLORS[3] };
+      }
+      let next: Counter = cur;
+      if (a.t === 'counter') {
+        if (!Number.isFinite(a.delta)) return side;
+        next = { ...cur, n: Math.max(0, Math.min(999, cur.n + Math.trunc(a.delta))) };
+        if (at >= 0 && next.n === cur.n) return side;
+      } else {
+        const label = cleanLabel(a.label);
+        next = { ...cur, ...(label ? { label } : {}), ...(isColor(a.color) ? { color: a.color } : {}) };
+        if (at >= 0 && next.label === cur.label && next.color === cur.color) return side;
+      }
+      // A built-in counter back at 0 in its own colour and name is simply not there.
+      const b = builtin(next.kind);
+      const gone = !!b && next.n === 0 && next.color === b.color && next.label === b.label;
+      if (gone && at < 0) return side;
+      const counters = at >= 0 ? (gone ? list.filter((_, i) => i !== at) : list.map((c, i) => (i === at ? next : c))) : gone ? list : [...list, next];
+      return withCounters(side, card, counters);
+    }
+    case 'reveal': {
+      const found = findCard(side, a.id);
+      if (!found || (found.zone !== 'hand' && found.zone !== 'memory')) return side;
+      return { ...side, [found.zone]: side[found.zone].map((c) => (c.id === a.id ? { ...c, revealed: !c.revealed } : c)) };
+    }
     case 'wakeAll':
       return side.field.some((c) => c.rested) ? { ...side, field: side.field.map((c) => (c.rested ? { ...c, rested: false } : c)) } : side;
     case 'arrange': {
@@ -165,6 +265,39 @@ export function applyTable(side: TableSide, a: TableAction, rng: Rng = Math.rand
     case 'reset':
       return a.side;
   }
+}
+
+function withCounters(side: TableSide, card: TCard, counters: Counter[]): TableSide {
+  const next: TCard = { ...card, counters };
+  if (!counters.length) delete next.counters;
+  return { ...side, field: side.field.map((c) => (c.id === card.id ? next : c)) };
+}
+
+/** A saved card's counters, made safe (and brought from the old `{ buff: 2 }` form). */
+function cleanCounters(v: unknown): Counter[] | undefined {
+  let list: unknown[] = [];
+  if (Array.isArray(v)) list = v;
+  else if (v && typeof v === 'object')
+    list = Object.entries(v as Record<string, unknown>).map(([kind, n]) => ({ ...builtin(kind), kind, n }));
+  const out = list
+    .map((c) => c as Partial<Counter>)
+    .filter((c) => typeof c?.kind === 'string' && typeof c.n === 'number' && Number.isFinite(c.n))
+    .map((c): Counter => {
+      const b = builtin(c.kind!);
+      return { kind: c.kind!, n: Math.max(0, Math.min(999, Math.trunc(c.n!))), label: cleanLabel(c.label) || b?.label || 'Counter', color: isColor(c.color) ? c.color : (b?.color ?? COUNTER_COLORS[3]) };
+    })
+    .slice(0, MAX_COUNTERS);
+  return out.length ? out : undefined;
+}
+
+/** A saved table made safe to use: counters checked. */
+export function cleanSide(side: TableSide): TableSide {
+  const field = side.field.map((c) => {
+    const { counters, ...rest } = c;
+    const clean = cleanCounters(counters);
+    return clean ? { ...rest, counters: clean } : rest;
+  });
+  return { ...side, field };
 }
 
 export interface DeckEntry {
@@ -200,8 +333,9 @@ export const newCardId = () =>
 
 /**
  * A new game: the main deck shuffled, the material deck face down, and the starting champion
- * (the first level 0 champion in the material deck) on the field. Nothing is drawn: the
- * player draws (its On Enter) when they're ready, as some cards act before that.
+ * (the first level 0 champion in the material deck) on the field, face down until the
+ * player turns it up (F) as the game begins. Nothing is drawn: the player draws (its On
+ * Enter) when they're ready, as some cards act before that.
  */
 export function setupGame(
   deck: PlayableDeck,
@@ -213,7 +347,10 @@ export function setupGame(
     entries.flatMap((e) => Array.from({ length: e.qty }, (): TCard => ({ id: newId(), key: e.key, edition: e.edition, faceDown: true, rested: false, x: 0, y: 0 })));
   let side: TableSide = { ...emptySide(), main: shuffled(make(deck.main), rng), material: make(deck.material) };
   const champ = side.material.find((c) => opts.isStartingChampion(c.key));
-  if (champ) side = applyTable(side, { t: 'move', id: champ.id, to: 'field', ...CHAMPION_SPOT });
+  if (champ) {
+    side = applyTable(side, { t: 'move', id: champ.id, to: 'field', ...CHAMPION_SPOT });
+    side = { ...side, field: side.field.map((c) => (c.id === champ.id ? { ...c, faceDown: true } : c)) };
+  }
   return side;
 }
 

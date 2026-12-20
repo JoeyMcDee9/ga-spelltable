@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { loadCardMeta } from '../data/cardMeta';
 import { getCardIndex } from '../recog/match/loadMatcher';
 import { buildLookup, type CardLookup } from './deckList';
-import { applyTable, emptySide, freeSpot, isTableSide, newCardId, setupGame, type PlayableDeck, type TableAction, type TableSide } from './table';
+import { applyTable, cleanSide, emptySide, freeSpot, isTableSide, newCardId, setupGame, type PlayableDeck, type TableAction, type TableSide } from './table';
 
 /** A deck saved on this PC. */
 export interface SavedDeck extends PlayableDeck {
@@ -15,6 +15,8 @@ export interface SavedDeck extends PlayableDeck {
 const DECKS_KEY = 'archived-historia.decks';
 const TABLE_KEY = 'archived-historia.table';
 const SLEEVE_KEY = 'archived-historia.sleeve';
+/** How many moves can be undone. */
+const UNDO_STEPS = 100;
 
 function load<T>(key: string, check: (v: unknown) => v is T, fallback: T): T {
   try {
@@ -49,7 +51,22 @@ export function useCardLookup(): { lookup: CardLookup | null; error: string | nu
 export function useTable(lookup: CardLookup | null) {
   const [decks, setDecks] = useState<SavedDeck[]>(() => load(DECKS_KEY, isDecks, []));
   const [saved] = useState(() => load(TABLE_KEY, isSaved, { deckId: null, side: emptySide() }));
-  const [side, setSide] = useState<TableSide>(saved.side);
+  // The table, with the moves before it (to undo) and after it (to redo).
+  const [hist, setHist] = useState<{ side: TableSide; past: TableSide[]; future: TableSide[] }>({ side: cleanSide(saved.side), past: [], future: [] });
+  const side = hist.side;
+  /** A change to the table, kept for undo. A move that changes nothing isn't kept. */
+  const setSide = useCallback((next: TableSide | ((s: TableSide) => TableSide)) => {
+    setHist((h) => {
+      const s = typeof next === 'function' ? next(h.side) : next;
+      return s === h.side ? h : { side: s, past: [...h.past.slice(1 - UNDO_STEPS), h.side], future: [] };
+    });
+  }, []);
+  const undo = useCallback(() => {
+    setHist((h) => (h.past.length ? { side: h.past[h.past.length - 1], past: h.past.slice(0, -1), future: [h.side, ...h.future] } : h));
+  }, []);
+  const redo = useCallback(() => {
+    setHist((h) => (h.future.length ? { side: h.future[0], past: [...h.past, h.side], future: h.future.slice(1) } : h));
+  }, []);
   const [deckId, setDeckId] = useState<string | null>(saved.deckId);
   const [sleeve, setSleeveState] = useState<string | null>(() => localStorage.getItem(SLEEVE_KEY));
 
@@ -62,7 +79,7 @@ export function useTable(lookup: CardLookup | null) {
   }, [side, deckId]);
   useEffect(() => localStorage.setItem(DECKS_KEY, JSON.stringify(decks)), [decks]);
 
-  const dispatch = useCallback((a: TableAction) => setSide((s) => applyTable(s, a)), []);
+  const dispatch = useCallback((a: TableAction) => setSide((s) => applyTable(s, a)), [setSide]);
 
   const newGame = useCallback(
     (deck: SavedDeck | null = decks.find((d) => d.id === deckId) ?? null) => {
@@ -75,20 +92,20 @@ export function useTable(lookup: CardLookup | null) {
         }),
       );
     },
-    [decks, deckId, lookup],
+    [decks, deckId, lookup, setSide],
   );
 
   /** Make a card (from the card search) and put it face up on a free spot of the field. */
   const generate = useCallback((key: string, edition: string) => {
     setSide((s) => applyTable(s, { t: 'create', card: { id: newCardId(), key, edition, faceDown: false, rested: false, ...freeSpot(s) } }));
-  }, []);
+  }, [setSide]);
 
   const saveDeck = useCallback((deck: SavedDeck) => setDecks((list) => [deck, ...list.filter((d) => d.id !== deck.id)]), []);
   const deleteDeck = useCallback((id: string) => setDecks((list) => list.filter((d) => d.id !== id)), []);
   const clearTable = useCallback(() => {
     setSide(emptySide());
     setDeckId(null);
-  }, []);
+  }, [setSide]);
 
   const setSleeve = useCallback((url: string | null) => {
     if (url) localStorage.setItem(SLEEVE_KEY, url);
@@ -96,7 +113,7 @@ export function useTable(lookup: CardLookup | null) {
     setSleeveState(url);
   }, []);
 
-  return { side, dispatch, generate, decks, deck: decks.find((d) => d.id === deckId) ?? null, newGame, saveDeck, deleteDeck, clearTable, sleeve, setSleeve };
+  return { side, dispatch, generate, undo, redo, canUndo: hist.past.length > 0, canRedo: hist.future.length > 0, decks, deck: decks.find((d) => d.id === deckId) ?? null, newGame, saveDeck, deleteDeck, clearTable, sleeve, setSleeve };
 }
 
 export type TableHook = ReturnType<typeof useTable>;
