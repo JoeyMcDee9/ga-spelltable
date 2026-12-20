@@ -1,6 +1,7 @@
 // npm run release:win — builds the Windows installer, then publishes it as a GitHub release
 // (tag v<version> from package.json) with latest.yml and the blockmap, which installed apps
-// read to update themselves. Bump "version" in package.json first. Needs the gh CLI, logged in.
+// read to update themselves. Bump "version" in package.json first, and write the notes in
+// release-notes/v<version>.md. Needs the gh CLI, logged in.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 
@@ -20,5 +21,10 @@ try {
 }
 if (exists) throw new Error(`Release ${tag} already exists: bump "version" in package.json.`);
 
-const url = gh('release', 'create', tag, ...files, '--title', `Archived Historia ${version}`, '--notes', `Windows installer: Archived-Historia-Setup-${version}.exe. Installed copies update themselves on their next start.`, '--target', 'main');
+// Release notes: release-notes/v<version>.md if written, else a short default.
+const notesFile = `release-notes/${tag}.md`;
+const notes = existsSync(notesFile)
+  ? ['--notes-file', notesFile]
+  : ['--notes', `Windows installer: Archived-Historia-Setup-${version}.exe. Installed copies update themselves on their next start.`];
+const url = gh('release', 'create', tag, ...files, '--title', `Archived Historia ${version}`, ...notes, '--target', 'main');
 console.log(`Published ${tag}: ${url}`);
