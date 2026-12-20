@@ -18,7 +18,7 @@ const check = (ok, what) => {
   if (!ok) failures++;
 };
 
-const child = spawn(process.execPath, ['scripts/mp-test.mjs', '--debug', '--fake-mic', '--spectator', ...(process.env.MP_BUILT ? ['--built'] : [])], { stdio: ['ignore', 'pipe', 'pipe'] });
+const child = spawn(process.execPath, ['scripts/mp-test.mjs', '--debug', '--fake-mic', '--spectator', ...(process.env.MP_BUILT ? ['--built'] : []), ...(process.env.MP_SIGNAL ? [`--signal=${process.env.MP_SIGNAL}`] : [])], { stdio: ['ignore', 'pipe', 'pipe'] });
 child.stdout.on('data', (d) => process.env.VERBOSE && process.stdout.write(d));
 child.stderr.on('data', (d) => process.env.VERBOSE && process.stderr.write(d));
 

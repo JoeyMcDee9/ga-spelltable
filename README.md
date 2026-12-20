@@ -117,17 +117,25 @@ npm run test:mp          # the same, driven automatically: ~75 checks (lobby, co
 `npm run app:mp-test -- --real-camera` gives the first window your webcam. `-- --spectator` adds a third window to watch from.
 
 ### Playing over the internet
-1. Run the matchmaking server somewhere both players can reach. It needs Node 20+ and nothing else:
-   ```sh
-   cd server && npm install && npm start      # port 8787 (PORT=...), WebSocket at /ws, health at /health
-   ```
-   Or use the Dockerfile in `server/`. On Fly.io, for example, run `fly launch` in `server/`; the internal port is 8787. Serve it over HTTPS so the address is `wss://`.
-2. Point the app at it, in either of two ways:
-   - Build with `VITE_SIGNAL_URL=wss://your-server/ws`.
-   - Or each player enters the address under **Advanced** in the multiplayer lobby. It is remembered.
-3. Optional: `VITE_ICE_SERVERS` takes a JSON list of extra STUN/TURN servers, used when two players' networks block direct calls. Google's public STUN is built in.
+The players need a matchmaking server they can both reach. It only introduces them (see *Privacy* above), so it's tiny. The same room rules (`server/hub.mjs`) run in either of two hosts:
 
-On a home network you can run `npm run signal` on one PC. The other player then uses `ws://<that PC's IP>:8787/ws` under Advanced. For a game over the internet, port-forward it or deploy it as above.
+**Cloudflare Workers (recommended, free plan).** One Durable Object holds the lobby and the rooms. There's no machine to look after, no cold start, and the address is `wss://`.
+```sh
+npx wrangler login          # once
+npm run signal:deploy       # → https://archived-historia-signal.<your-subdomain>.workers.dev
+```
+The relay is then at `wss://archived-historia-signal.<your-subdomain>.workers.dev/ws` (`/health` answers "ok"). `npm run signal:cf-dev` runs the Worker locally on port 8790. Request logs are off (`server/wrangler.toml`).
+
+**Any Node 20+ host.** `cd server && npm install && npm start` (port 8787, `PORT=...`; WebSocket at `/ws`, health at `/health`), or use the Dockerfile in `server/` (for example `fly launch` on Fly.io; the internal port is 8787). Serve it over HTTPS so the address is `wss://`.
+
+Then point the app at it:
+- Build with `VITE_SIGNAL_URL=wss://your-server/ws` (`.env.production` holds the hosted address), so everyone gets it by default.
+- Or a player enters another address under **Advanced** in the lobby. Only an address that differs from the built-in one is remembered.
+- The desktop app also takes `--signal=wss://…/ws` for one run (`npm run app:mp-test -- --signal=…` passes it to its windows).
+
+`VITE_ICE_SERVERS` takes a JSON list of extra STUN/TURN servers, for networks that block direct calls. Google's public STUN is built in.
+
+Limits: 64 KB per message, 60 messages a second and 32 connections per address, 200 public rooms; a room that goes 30 minutes without two players is closed. On a home network you can also run `npm run signal` on one PC and have the other player use `ws://<that PC's IP>:8787/ws` under Advanced.
 
 ### Later
 - Accounts that save your name, an avatar and so on. `src/profile/profile.ts` is where they plug in; today the name is chosen per game.

@@ -1,0 +1,19 @@
+# Cloudflare Workers deploy of the signaling relay: `npx wrangler deploy` (in this folder).
+# The relay is then at wss://archived-historia-signal.<your-subdomain>.workers.dev/ws
+name = "archived-historia-signal"
+main = "worker.mjs"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[[durable_objects.bindings]]
+name = "HUB"
+class_name = "Hub"
+
+# SQLite-backed, as the free plan requires (the relay stores nothing; state lives in memory).
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Hub"]
+
+# No request logs: the relay keeps as little about its users as it can.
+[observability]
+enabled = false
