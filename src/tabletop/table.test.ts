@@ -181,14 +181,14 @@ describe('counters and revealing', () => {
 });
 
 describe('new game', () => {
-  it('puts the starting champion on the field and draws nothing', () => {
+  it('puts the starting champion on the field face down and draws nothing', () => {
     let n = 0;
     const s = setupGame(
       { material: [{ key: 'regalia', edition: 'r', qty: 1 }, { key: 'champ0', edition: 'c0', qty: 1 }, { key: 'champ1', edition: 'c1', qty: 1 }], main: [{ key: 'x', edition: 'ex', qty: 40 }] },
       { isStartingChampion: (k) => k === 'champ0', rng: seeded(3), newId: () => `id${n++}` },
     );
     expect(s.field).toHaveLength(1);
-    expect(s.field[0]).toMatchObject({ key: 'champ0', faceDown: false });
+    expect(s.field[0]).toMatchObject({ key: 'champ0', faceDown: true, ...CHAMPION_SPOT });
     expect(s.material.map((c) => c.key)).toEqual(['regalia', 'champ1']);
     expect(s.hand).toHaveLength(0);
     expect(s.main).toHaveLength(40);

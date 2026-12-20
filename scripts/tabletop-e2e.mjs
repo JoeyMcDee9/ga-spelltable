@@ -86,6 +86,7 @@ try {
   await a.eval(`(() => { const t = document.querySelector('.tt-decks textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t, ${JSON.stringify(DECK)}); t.dispatchEvent(new Event('input', { bubbles: true })); })()`);
   await a.click('.tt-import');
   check(await a.waitFor(`document.querySelectorAll('.tt-field').length === 1 && document.querySelectorAll('.tt-hand-card').length === 0`), 'A starts a game: champion on the field, empty hand');
+  check(await a.waitFor(`JSON.parse(localStorage.getItem('archived-historia.table')).side.field[0]?.faceDown === true`, 5000), 'the champion starts face down');
 
   // 7 draws seven, and doesn't switch A's view (1–4 pick views in a match).
   await a.key('7', 'Digit7', 55);
@@ -108,7 +109,7 @@ try {
   await sleep(500);
   const side = await a.eval(`JSON.parse(localStorage.getItem('archived-historia.table')).side`);
   const up = side.field.find((x) => !x.faceDown && x.id !== champion);
-  const down = side.field.find((x) => x.faceDown);
+  const down = side.field.find((x) => x.faceDown && x.id !== champion);
   check(!!up && !!down && side.hand.length === 7, 'A has a face-up and a face-down card on the field');
   const nameOf = (card) => a.eval(`(async () => (await (await fetch('index/cards-v1.json')).json()).entries.find((e) => e.e === ${JSON.stringify(card.edition)}).n)()`);
   const upName = await nameOf(up);

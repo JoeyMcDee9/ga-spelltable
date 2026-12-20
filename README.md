@@ -63,7 +63,7 @@ The camera button at the top of the sidebar lists your cameras. With no camera c
 No webcam? Open the camera menu and choose **Virtual tabletop**. You play on an on-screen board laid out like Grand Archive's play area: the main deck, graveyard and banishment on the left, the material deck on the right, memory along your edge, and the field in between.
 
 - **Decks:** open the deck menu (top right) and paste a deck list: Omnidex text from shoutatyourdecks.com or ga-scanner's "Copy deck list", or any `4 Card Name` lines. You can also open a .txt file. Decks are kept on this PC.
-- **New game:** shuffles the main deck and puts your level 0 champion on the field. Nothing is drawn: draw your hand yourself (`7`) when you're ready.
+- **New game:** shuffles the main deck and puts your level 0 champion on the field face down: press `F` on it to turn it up when the game begins. Nothing is drawn: draw your hand yourself (`7`) when you're ready.
 - **Drag** any card: from your hand, the field, memory, the top of a pile, or a pile you're looking through.
 - **Keys:** `1`–`9` draw that many. With the pointer on a card, `F` flips it and `R` rests it.
 - **Right-click a card** (field, hand or memory) for everything you can do to it: flip, rest, counters, reveal, point at it, or put it in your hand, graveyard, banishment, memory, or on the top or bottom of your deck.

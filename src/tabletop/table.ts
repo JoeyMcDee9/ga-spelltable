@@ -333,8 +333,9 @@ export const newCardId = () =>
 
 /**
  * A new game: the main deck shuffled, the material deck face down, and the starting champion
- * (the first level 0 champion in the material deck) on the field. Nothing is drawn: the
- * player draws (its On Enter) when they're ready, as some cards act before that.
+ * (the first level 0 champion in the material deck) on the field, face down until the
+ * player turns it up (F) as the game begins. Nothing is drawn: the player draws (its On
+ * Enter) when they're ready, as some cards act before that.
  */
 export function setupGame(
   deck: PlayableDeck,
@@ -346,7 +347,10 @@ export function setupGame(
     entries.flatMap((e) => Array.from({ length: e.qty }, (): TCard => ({ id: newId(), key: e.key, edition: e.edition, faceDown: true, rested: false, x: 0, y: 0 })));
   let side: TableSide = { ...emptySide(), main: shuffled(make(deck.main), rng), material: make(deck.material) };
   const champ = side.material.find((c) => opts.isStartingChampion(c.key));
-  if (champ) side = applyTable(side, { t: 'move', id: champ.id, to: 'field', ...CHAMPION_SPOT });
+  if (champ) {
+    side = applyTable(side, { t: 'move', id: champ.id, to: 'field', ...CHAMPION_SPOT });
+    side = { ...side, field: side.field.map((c) => (c.id === champ.id ? { ...c, faceDown: true } : c)) };
+  }
   return side;
 }
 
