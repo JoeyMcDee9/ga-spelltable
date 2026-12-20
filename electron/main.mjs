@@ -10,6 +10,7 @@
 //   --fake-mic           a built-in test microphone (a beep) instead of a real one (tests)
 //   --multi=<n>          allow several windows at once, each with its own settings (n = 1, 2, …),
 //                        to try multiplayer against yourself on one computer
+//   --signal=<url>       matchmaking server for this run (ws:// or wss://), instead of the built-in one
 import { app, BrowserWindow, Menu, net, protocol, session, shell } from 'electron';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -31,7 +32,7 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 function readFlags(argv) {
-  const flags = { fixed1080p: false, testtable: null, mode: null, multi: null, fakeMic: false };
+  const flags = { fixed1080p: false, testtable: null, mode: null, multi: null, fakeMic: false, signal: null };
   for (const arg of argv) {
     if (arg === '--1080p' || arg === '--layout=1080p') flags.fixed1080p = true;
     else if (arg === '--testtable') flags.testtable = '';
@@ -39,6 +40,7 @@ function readFlags(argv) {
     else if (arg === '--stream') flags.mode = 'stream';
     else if (arg === '--mp') flags.mode = 'mp';
     else if (arg === '--fake-mic') flags.fakeMic = true;
+    else if (arg.startsWith('--signal=') && /^wss?:\/\//.test(arg.slice(9))) flags.signal = arg.slice(9);
     else if (arg === '--multi') flags.multi = '2';
     else if (arg.startsWith('--multi=')) flags.multi = arg.slice('--multi='.length).replace(/[^\w-]/g, '') || '2';
   }
@@ -51,6 +53,7 @@ function pageUrl(flags) {
   if (flags.testtable !== null) url.searchParams.set('testtable', flags.testtable);
   if (flags.mode) url.searchParams.set('mode', flags.mode);
   if (flags.fakeMic) url.searchParams.set('fakemic', '');
+  if (flags.signal) url.searchParams.set('signal', flags.signal);
   // URLSearchParams writes "testtable=" for a bare flag; the app treats both the same.
   return url.toString();
 }

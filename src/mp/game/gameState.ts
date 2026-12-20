@@ -13,7 +13,9 @@ export interface MatchPlayer extends PlayerWire {
 
 export interface ChatLine {
   id: string;
-  from: Role | 'system';
+  from: Role | 'system' | 'spectator';
+  /** Spectator lines: who wrote it. */
+  name?: string;
   text: string;
   /** ms since epoch, local clock of the receiving app. */
   at: number;

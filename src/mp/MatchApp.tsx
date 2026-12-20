@@ -56,6 +56,8 @@ export function MatchApp({ options, onLeave }: Props) {
   const audio = useRef<HTMLAudioElement>(null);
 
   const me: Role = match.role ?? (options.joinCode ? 'guest' : 'host');
+  /** Our public room's name, if we created one (the lobby lists it while we wait). */
+  const publicName = !options.joinCode && options.publicName !== undefined ? options.publicName || `${options.name}'s room` : null;
   const them = otherRole(me);
   const game = match.game;
   const connected = match.status === 'connected';
@@ -190,6 +192,10 @@ export function MatchApp({ options, onLeave }: Props) {
       outline: state.outline?.target === target ? state.outline : null,
       scanning: state.scanning?.target === target ? state.scanning : null,
       onPick: isLocal ? (v, p) => void scan.scan(v, p, 'local') : pickRemote,
+      onPoint: (v, p) => actions.pointAt(role, p.x / v.videoWidth, p.y / v.videoHeight),
+      markers: match.pings
+        .filter((pg) => pg.table === role)
+        .map((pg) => ({ id: pg.id, x: pg.x, y: pg.y, label: pg.from === me ? 'You' : nameOf(game, pg.from), tone: pg.from === 'host' ? 'p1' : 'p2' })),
       videoRef: isLocal ? localVideo : undefined,
       placeholder: isLocal
         ? !camOn
@@ -212,15 +218,13 @@ export function MatchApp({ options, onLeave }: Props) {
   return (
     <div className="match">
       <DisplayRail
+        roomName={publicName}
         mode={mode}
         setMode={setMode}
         p1Name={nameOf(game, 'host')}
         p2Name={nameOf(game, 'guest')}
-        micMuted={mic.muted}
-        micAvailable={!!mic.track}
-        toggleMic={toggleMic}
-        camOn={camOn}
-        toggleCam={() => setCamOn((c) => !c)}
+        call={{ micMuted: mic.muted, micAvailable: !!mic.track, toggleMic, camOn, toggleCam: () => setCamOn((c) => !c) }}
+        spectators={match.spectators.map((s) => s.name ?? 'Someone')}
         volume={volume}
         setVolume={setVolume}
         code={match.code}
@@ -231,10 +235,25 @@ export function MatchApp({ options, onLeave }: Props) {
         {settings.showLife && (
           <LifeCounter life={life} add={(side, n) => actions.addDamage(sideRole(side), n)} greenSide="left" onChooseChampion={(side) => setChoosingFor(sideRole(side))} />
         )}
-        <TurnBar me={me} connected={connected} turn={game.turn} nameOf={(r) => nameOf(game, r)} onStart={actions.start} onEndTurn={actions.endTurn} />
+        <TurnBar
+          me={me}
+          connected={connected}
+          turn={game.turn}
+          nameOf={(r) => nameOf(game, r)}
+          onStart={actions.start}
+          onEndTurn={actions.endTurn}
+          watchers={match.spectators.map((x) => x.name ?? 'Someone')}
+        />
         <div className="match-stage-area">
           <MatchStage focus={focus} host={tile('host')} guest={tile('guest')} showOutlines={settings.showOutlines} onFocus={(r) => setMode(r === 'host' ? 'p1' : 'p2')} />
-          <StatusBanner status={match.status} error={match.error} code={match.code} theirName={theirName} onBack={() => onLeave(match.code, match.error)} />
+          <StatusBanner
+            status={match.status}
+            error={match.error}
+            code={match.code}
+            theirName={theirName}
+            publicName={publicName}
+            onBack={() => onLeave(match.code, match.error)}
+          />
           {state.message && <div className="toast">{state.message}</div>}
           {settingsOpen && (
             <SettingsPanel
@@ -265,7 +284,8 @@ export function MatchApp({ options, onLeave }: Props) {
               hint={
                 <p className="hint">
                   Keys: <kbd>1</kbd>–<kbd>4</kbd> view · <kbd>E</kbd> end turn · <kbd>M</kbd> mute · <kbd>Q</kbd>/<kbd>A</kbd> Player 1 ±1 damage · <kbd>P</kbd>/<kbd>L</kbd> Player 2 ±1 (
-                  <kbd>Shift</kbd> for 5) · <kbd>/</kbd> search · <kbd>H</kbd> settings. Click a player's name in the life band to pick their champion.
+                  <kbd>Shift</kbd> for 5) · <kbd>/</kbd> search · <kbd>H</kbd> settings. Click a card to identify it; <strong>right-click</strong> a table to point at a spot for
+                  both players. Click a player's name in the life band to pick their champion.
                 </p>
               }
             />
@@ -326,7 +346,9 @@ function TurnBar({
   nameOf: name,
   onStart,
   onEndTurn,
+  watchers,
 }: {
+  watchers: string[];
   me: Role;
   connected: boolean;
   turn: { player: Role; n: number } | null;
@@ -341,10 +363,12 @@ function TurnBar({
     return () => clearTimeout(t);
   }, [confirmNew]);
   const them = otherRole(me);
+  const watching = <WatchCount names={watchers} />;
 
   if (!turn) {
     return (
       <div className="turn-bar">
+        {watching}
         {me === 'host' ? (
           <>
             <span className="turn-label">Start the game:</span>
@@ -367,6 +391,7 @@ function TurnBar({
   const mine = turn.player === me;
   return (
     <div className={`turn-bar${mine ? ' mine' : ''}`}>
+      {watching}
       <span className="turn-number">Turn {turn.n}</span>
       <strong className="turn-who">{mine ? 'Your turn' : `${name(turn.player)}'s turn`}</strong>
       {mine && (
@@ -394,14 +419,38 @@ function TurnBar({
   );
 }
 
-function StatusBanner({ status, error, code, theirName, onBack }: { status: MatchStatus; error: string | null; code: string | null; theirName: string; onBack: () => void }) {
+function StatusBanner({
+  status,
+  error,
+  code,
+  theirName,
+  publicName,
+  onBack,
+}: {
+  status: MatchStatus;
+  error: string | null;
+  code: string | null;
+  theirName: string;
+  /** Set when this is our public room (listed in the lobby). */
+  publicName: string | null;
+  onBack: () => void;
+}) {
   if (status === 'connected') return null;
   return (
     <div className={`status-banner ${status}`} role="status">
       {status === 'connecting' && <div>Reaching the matchmaking server…</div>}
       {status === 'waiting' && (
         <>
-          <div>Room created. Send this code to your opponent:</div>
+          {publicName ? (
+            <>
+              <div className="banner-public">
+                <strong>{publicName}</strong> is listed under Open rooms.
+              </div>
+              <div>Anyone can join from the lobby, or send this code to a friend:</div>
+            </>
+          ) : (
+            <div>Room created. Send this code to your opponent:</div>
+          )}
           <div className="banner-code">{code}</div>
           <CopyCodeButton code={code} />
           <small>Waiting for them to join…</small>
@@ -424,5 +473,19 @@ function StatusBanner({ status, error, code, theirName, onBack }: { status: Matc
         </>
       )}
     </div>
+  );
+}
+
+/** "2 watching", with the names on hover. Nothing when nobody is. */
+export function WatchCount({ names }: { names: string[] }) {
+  if (!names.length) return null;
+  return (
+    <span className="watch-count" title={`Watching: ${names.join(', ')}`}>
+      <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+        <path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12Z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
+        <circle cx="12" cy="12" r="3" fill="currentColor" />
+      </svg>
+      {names.length} watching
+    </span>
   );
 }

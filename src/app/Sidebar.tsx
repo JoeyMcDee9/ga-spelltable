@@ -21,10 +21,12 @@ interface Props {
   search: (query: string) => ShownCard[];
   searchOpen: boolean;
   setSearchOpen: (open: boolean) => void;
-  camera: CameraState;
-  onOpenSettings: () => void;
+  /** Camera picker; left out where there's no camera (spectators). */
+  camera?: CameraState;
+  onOpenSettings?: () => void;
   life: LifeState;
-  onSetChampion: (side: Side, card: ShownCard) => void;
+  /** "Set as champion" buttons; left out where you can't change the life band (spectators). */
+  onSetChampion?: (side: Side, card: ShownCard) => void;
   /** More buttons beside the camera button (multiplayer: microphone). */
   extraTools?: ReactNode;
   /** Shown under the card area (multiplayer: the chat log). */
@@ -49,11 +51,13 @@ export function Sidebar(props: Props) {
             Search cards
             <kbd>/</kbd>
           </button>
-          <CameraMenu camera={props.camera} />
+          {props.camera && <CameraMenu camera={props.camera} />}
           {props.extraTools}
-          <button type="button" className="tool-btn" onClick={props.onOpenSettings} title="Settings (H)">
-            <GearIcon />
-          </button>
+          {props.onOpenSettings && (
+            <button type="button" className="tool-btn" onClick={props.onOpenSettings} title="Settings (H)">
+              <GearIcon />
+            </button>
+          )}
         </div>
       )}
       <div className="sidebar-main">
@@ -96,7 +100,7 @@ export function Sidebar(props: Props) {
   );
 }
 
-function CardView({ card, life, onSetChampion }: { card: ShownCard; life: LifeState; onSetChampion: (side: Side, card: ShownCard) => void }) {
+function CardView({ card, life, onSetChampion }: { card: ShownCard; life: LifeState; onSetChampion?: (side: Side, card: ShownCard) => void }) {
   const m = card.meta;
   const champion = championFromCard(card);
   const typeLine = m ? [m.ty.map(titleCase).join(' '), m.st.length ? `— ${m.st.map(titleCase).join(' ')}` : ''].join(' ').trim() : '';
@@ -142,7 +146,7 @@ function CardView({ card, life, onSetChampion }: { card: ShownCard; life: LifeSt
             </div>
           )}
           {m.tx && <RulesText text={m.tx} />}
-          {champion && (
+          {champion && onSetChampion && (
             <div className="set-champion">
               <span className="label">Set as champion for</span>
               {(['left', 'right'] as const).map((side) => {

@@ -21,6 +21,8 @@
     "dist:win": "npm run build && electron-builder --win",
     "dist:linux": "npm run build && electron-builder --linux",
     "signal": "node server/signal.mjs",
+    "signal:cf-dev": "cd server && npx wrangler@4 dev --port 8790",
+    "signal:deploy": "cd server && npx wrangler@4 deploy",
     "app:mp-test": "node scripts/mp-test.mjs",
     "test:mp": "node scripts/mp-e2e.mjs"
   },
