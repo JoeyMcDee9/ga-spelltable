@@ -62,6 +62,13 @@ export function SettingsPanel({ settings, update, camera, life, setLife, resetLi
         <input type="checkbox" checked={settings.showOutlines} onChange={(e) => update({ showOutlines: e.target.checked })} />
         Outline scanned cards
       </label>
+      <label>
+        Card finding
+        <select value={settings.detection} onChange={(e) => update({ detection: e.target.value as Settings['detection'] })}>
+          <option value="classic">Classic (edges and outlines)</option>
+          <option value="border">Black border search (experimental)</option>
+        </select>
+      </label>
       {lifeSection && (
       <div className="settings-section">
         <label className="check">

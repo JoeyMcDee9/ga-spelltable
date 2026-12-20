@@ -110,6 +110,7 @@ export function StreamApp({ onHome }: { onHome?: () => void }) {
         history={state.history}
         ready={state.ready}
         loadError={state.loadError}
+        scanInfo={state.lastScan}
         onShow={show}
         search={search}
         searchOpen={searchOpen}

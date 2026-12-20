@@ -97,6 +97,13 @@ const text = (sel) => `(document.querySelector(${JSON.stringify(sel)})?.innerTex
 
 try {
   const [a, b, c] = [await connect(9401), await connect(9402), await connect(9403)];
+  // MP_DETECT=border|classic: how the windows find a clicked card (Settings → Card finding).
+  if (process.env.MP_DETECT) {
+    for (const w of [a, b, c]) {
+      await w.waitFor(`!!document.querySelector('.lobby')`);
+      await w.eval(`(() => { const k = 'archived-historia.settings'; const s = JSON.parse(localStorage.getItem(k) || '{}'); s.detection = ${JSON.stringify(process.env.MP_DETECT)}; localStorage.setItem(k, JSON.stringify(s)); })()`);
+    }
+  }
   check(await a.waitFor(`!!document.querySelector('.lobby')`) && (await b.waitFor(`!!document.querySelector('.lobby')`)), 'both windows open on the multiplayer lobby');
 
   // A creates a public room.
@@ -226,6 +233,8 @@ try {
   const own = await a.tilePoint('host', 0.25, 0.38);
   await a.mouse(own.x, own.y);
   check(await a.waitFor(`${text('.card-view h2')} === 'Spirit of Fire'`, 15000), 'A identified a card on their own table');
+  console.log(`      (${await a.eval(text('.scan-info'))})`);
+  if (process.env.MP_DETECT === 'border') check(await a.eval(`${text('.scan-info')}.startsWith('Found by Border search')`), 'A found it with the border search');
 
   // Damage and champion sync.
   for (let i = 0; i < 3; i++) await a.key('p', 'KeyP', 80);

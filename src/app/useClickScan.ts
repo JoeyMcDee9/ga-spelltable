@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getDetector } from '../recog/detect/detectorClient';
+import { loadSettings } from './useSettings';
 import type { Quad } from '../recog/detect/quad';
 import type { Point } from '../recog/geometry';
 import { getCardIndex, getMatcher } from '../recog/match/loadMatcher';
@@ -32,9 +33,13 @@ export interface ScanPoint extends Point {
 }
 
 /** What's under a point: a card (with the matched outline), or why not. */
-export type Identified =
+export type Identified = (
   | { ok: true; card: ShownCard; confidence: 'strong' | 'possible'; alternatives: ShownCard[]; quad: Quad }
-  | { ok: false; reason: 'nocard' | 'unrecognised'; quad?: Quad };
+  | { ok: false; reason: 'nocard' | 'unrecognised'; quad?: Quad }
+) & {
+  /** How it was found and how long it took, e.g. "Border search · 34 ms" (local scans). */
+  how?: string;
+};
 
 const NO_CARD = "Couldn't find a card there. Press / to search by name.";
 const UNRECOGNISED = "Couldn't recognise that card. Try again with less glare, or press / to search by name.";
@@ -52,6 +57,8 @@ export interface ScanState {
   outline: ScanOutline | null;
   history: ShownCard[];
   message: string | null;
+  /** How the last scan found its card ("Border search · 34 ms"), for comparing methods. */
+  lastScan: string | null;
 }
 
 const HISTORY = 8;
@@ -68,6 +75,7 @@ export function useClickScan() {
     outline: null,
     history: [],
     message: null,
+    lastScan: null,
   });
   const matcher = useRef<Matcher | null>(null);
   const meta = useRef<CardMetaFile | null>(null);
@@ -136,18 +144,41 @@ export function useClickScan() {
   /** What card is under `point` (frame pixels) in a video's current frame. No state changes. */
   const identify = useCallback(async (video: HTMLVideoElement, point: Point): Promise<Identified> => {
     if (!matcher.current) throw new Error('Card recognition is still loading.');
-    const frame = await createImageBitmap(video);
-    const { quads, images } = await getDetector().locate(frame, point);
-    const rec = recognize(matcher.current, quads, images);
-    if (!rec) return { ok: false, reason: 'nocard' };
+    const t0 = performance.now();
+    const wanted = loadSettings().detection;
+    let res = await getDetector().locate(await createImageBitmap(video), point, wanted);
+    let rec = recognize(matcher.current, res.quads, res.images);
+    const borderFound = res.method === 'border';
+    // The border search can land on the wrong shape (a card printed without a black border,
+    // glare on a sleeve): unless it named the card with confidence, look again the classic
+    // way and keep the more certain answer.
+    if (res.method === 'border' && rec?.result.confidence !== 'strong') {
+      const res2 = await getDetector().locate(await createImageBitmap(video), point, 'classic');
+      const rec2 = recognize(matcher.current, res2.quads, res2.images);
+      if (moreCertain(rec2, rec)) {
+        res = res2;
+        rec = rec2;
+      }
+    }
+    const ms = Math.round(performance.now() - t0);
+    const how =
+      res.method === 'border'
+        ? `Border search · ${ms} ms`
+        : wanted !== 'border'
+          ? `Classic · ${ms} ms`
+          : borderFound
+            ? `Classic (more certain than the border search) · ${ms} ms`
+            : `Classic (the border search found nothing) · ${ms} ms`;
+    if (!rec) return { ok: false, reason: 'nocard', how };
     const { candidates, confidence } = rec.result;
-    if (confidence === 'none' || !candidates.length) return { ok: false, reason: 'unrecognised', quad: rec.quad };
+    if (confidence === 'none' || !candidates.length) return { ok: false, reason: 'unrecognised', quad: rec.quad, how };
     return {
       ok: true,
       card: fromCandidate(candidates[0]),
       confidence,
       alternatives: confidence === 'possible' ? candidates.slice(1, 4).map(fromCandidate) : [],
       quad: rec.quad,
+      how,
     };
   }, []);
 
@@ -161,6 +192,7 @@ export function useClickScan() {
           scanning: null,
           outline: result.quad ? { quad: result.quad, ok: false, id, target } : null,
           message: result.reason === 'nocard' ? NO_CARD : UNRECOGNISED,
+          lastScan: result.how ?? null,
         };
       }
       const card = result.card;
@@ -173,6 +205,7 @@ export function useClickScan() {
         outline: { quad: result.quad, ok: true, id, target },
         history: [card, ...s.history.filter((h) => h.key !== card.key)].slice(0, HISTORY),
         message: null,
+        lastScan: result.how ?? null,
       };
     });
   }, []);
@@ -204,4 +237,10 @@ export function useClickScan() {
   const clear = useCallback(() => setState((s) => ({ ...s, current: null, alternatives: [], outline: null, confidence: null })), []);
 
   return { state, scan, identify, show, search, searchChampions, cardByEdition, cardByKey, clear, dismissMessage };
+}
+
+const RANK = { strong: 2, possible: 1, none: 0 } as const;
+/** Is recognition `a` more certain than `b`? */
+function moreCertain(a: ReturnType<typeof recognize>, b: ReturnType<typeof recognize>): boolean {
+  return RANK[a?.result.confidence ?? 'none'] > RANK[b?.result.confidence ?? 'none'];
 }

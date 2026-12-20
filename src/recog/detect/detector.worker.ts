@@ -1,9 +1,9 @@
 /// <reference lib="webworker" />
 import { loadCv } from './loadCv';
 import { cvErrorMessage, warpCard, type RawImage } from './pipeline';
-import { locateCardQuads } from './locate';
+import { locateCardQuads, locateCardQuadsByBorder } from './locate';
 import type { Quad } from './quad';
-import type { FromWorker, ToWorker } from './protocol';
+import type { DetectMethod, FromWorker, ToWorker } from './protocol';
 
 const post = (msg: FromWorker, transfer: Transferable[] = []) => (self as DedicatedWorkerGlobalScope).postMessage(msg, transfer);
 
@@ -56,14 +56,20 @@ self.onmessage = async (e: MessageEvent<ToWorker>) => {
     if (msg.type === 'locate') {
       const start = performance.now();
       const { frame } = msg;
-      const quads = locateCardQuads(cv, (x, y, w, h, s) => region(frame, x, y, w, h, s), frame.width, frame.height, msg.point);
+      const read = (x: number, y: number, w: number, h: number, s: number) => region(frame, x, y, w, h, s);
+      let method: DetectMethod = msg.method;
+      let quads = method === 'border' ? locateCardQuadsByBorder(read, frame.width, frame.height, msg.point) : [];
+      if (!quads.length) {
+        method = 'classic';
+        quads = locateCardQuads(cv, read, frame.width, frame.height, msg.point);
+      }
       let images: RawImage[] = [];
       if (quads.length) {
         const crop = cropTo(frame, quads);
         images = crop.quads.map((q) => warpCard(cv, crop.img, q));
       }
       frame.close();
-      post({ type: 'locate', id: msg.id, quads, images, ms: performance.now() - start }, images.map((i) => i.data.buffer));
+      post({ type: 'locate', id: msg.id, quads, images, ms: performance.now() - start, method }, images.map((i) => i.data.buffer));
     }
   } catch (err) {
     msg.frame.close();

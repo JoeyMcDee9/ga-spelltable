@@ -187,6 +187,7 @@ export function SpectateApp({ options, onLeave }: Props) {
         history={state.history}
         ready={state.ready}
         loadError={state.loadError}
+        scanInfo={state.lastScan}
         onShow={scan.show}
         search={scan.search}
         searchOpen={searchOpen}

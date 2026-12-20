@@ -76,6 +76,16 @@ Card recognition comes from [ga-scanner](../ga-scanner) and runs entirely in the
 3. **Match** (`src/recog/match/`): perceptual hashes of the art and the whole card are compared against the index of every printing. That takes about 1 ms. Upside-down cards are handled. The best result across the candidate outlines wins (`recognize.ts`).
 4. **Show**: card details come from `public/index/cards-meta-v1.json`. Images are loaded from `api.gatcg.com`.
 
+### Finding the clicked card
+Two methods, chosen under **Settings → Card finding**. The sidebar says which one found each card, and how long it took.
+- **Classic** (default): edges and outlines around the click, in growing windows (`src/recog/detect/locate.ts`).
+- **Black border search** (experimental, `src/recog/detect/borderSearch.ts`):
+  - Searches outward from the click in every direction for the card's black border: where the card's frame meets the black, and where the black meets the table.
+  - Fits straight lines to what it finds, then keeps four that form a parallelogram around the click: opposite sides parallel, card proportions, and a black band along each side.
+  - If it finds nothing, or nothing it can name (some full-art cards have no black border), Classic takes over.
+
+`BENCH=1 npx vitest run borderBench` compares them. It uses webcam-like tables built from real card images (ga-scanner's image cache) under 12 conditions, plus the photos in ga-scanner's `test/fixtures/photos`. Add `DUMP=<folder>` to save each table with both results drawn.
+
 ### Card data
 `public/index/cards-v1.json` (the match index) and `cards-meta-v1.json` (card details) are copied from ga-scanner, which rebuilds them from the Grand Archive API. To refresh them after new sets:
 
