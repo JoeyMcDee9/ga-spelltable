@@ -1,4 +1,4 @@
-import type { MutableRefObject } from 'react';
+import type { MutableRefObject, ReactNode } from 'react';
 import type { Point } from '../recog/geometry';
 import type { ScanOutline } from '../app/useClickScan';
 import { VideoStage, type StageMarker } from '../app/VideoStage';
@@ -23,6 +23,8 @@ export interface TileInfo {
   videoRef?: MutableRefObject<HTMLVideoElement | null>;
   /** Shown over the tile when there's no picture (waiting for the opponent, camera off). */
   placeholder?: string | null;
+  /** Shown in place of the video (your own virtual tabletop, which you play on). */
+  content?: ReactNode;
 }
 
 interface Props {
@@ -48,6 +50,7 @@ export function MatchStage({ focus, host, guest, showOutlines, onFocus }: Props)
         const kind = layout(role);
         return (
           <div key={role} className={`tile ${kind} ${role}${t.isTurn ? ' turn' : ''}`} data-player={role === 'host' ? 'p1' : 'p2'}>
+            {t.content ?? (
             <VideoStage
               stream={t.stream}
               mirrored={t.mirrored}
@@ -59,6 +62,7 @@ export function MatchStage({ focus, host, guest, showOutlines, onFocus }: Props)
               markers={t.markers}
               videoRef={t.videoRef}
             />
+            )}
             {t.placeholder && <div className="tile-placeholder">{t.placeholder}</div>}
             <div className="tile-label">
               <span className="tile-seat">{role === 'host' ? 'Player 1' : 'Player 2'}</span>

@@ -46,10 +46,12 @@ export function CameraMenu({ camera }: { camera: CameraState }) {
           {testTable ? (
             <div className="camera-empty">Test table (started with --testtable)</div>
           ) : camera.devices.length === 0 ? (
-            <div className="camera-empty">No cameras found. Plug one in, then reopen this menu.</div>
+            <div className="camera-empty">
+              No cameras found. Plug one in, then reopen this menu{camera.tabletopOffered ? ', or play on the virtual tabletop' : ''}.
+            </div>
           ) : (
             camera.devices.map((d, i) => {
-              const active = d.deviceId === camera.activeDeviceId;
+              const active = !camera.tabletop && d.deviceId === camera.activeDeviceId;
               return (
                 <button
                   key={d.deviceId || i}
@@ -68,7 +70,22 @@ export function CameraMenu({ camera }: { camera: CameraState }) {
               );
             })
           )}
-          {onlyVirtual && !testTable && (
+          {camera.tabletopOffered && !testTable && (
+            <button
+              type="button"
+              role="menuitemradio"
+              aria-checked={camera.tabletop}
+              className={`camera-tabletop${camera.tabletop ? ' active' : ''}`}
+              onClick={() => {
+                camera.useTabletop();
+                setOpen(false);
+              }}
+            >
+              <span className="camera-check">{camera.tabletop ? '✓' : ''}</span>
+              Virtual tabletop <small>no camera needed</small>
+            </button>
+          )}
+          {onlyVirtual && !testTable && !camera.tabletop && (
             <div className="camera-empty">Only virtual cameras found. Plug in your webcam; the app switches to it automatically.</div>
           )}
         </div>

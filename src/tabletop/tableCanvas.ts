@@ -1,0 +1,182 @@
+import { HAND_STRIP, MEMORY, SLOTS, STREAM_H, STREAM_W, memoryX } from './layout';
+import { BOARD_H, BOARD_W, CARD_H, CARD_W, PILES, ZONE_NAMES, type TCard, type TableSide } from './table';
+
+/**
+ * The other player's view of a tabletop, drawn on a canvas that is sent as the player's
+ * camera: cards face down to them (hand, memory, decks, cards played face down) are drawn as
+ * the card back, so the picture never shows them.
+ */
+
+type Pt = [number, number];
+
+/** A card's corners in the streamed picture (clockwise from top-left), turned for a rested card. */
+function corners(x: number, y: number, rested: boolean): Pt[] {
+  if (!rested)
+    return [
+      [x, y],
+      [x + CARD_W, y],
+      [x + CARD_W, y + CARD_H],
+      [x, y + CARD_H],
+    ];
+  // Turned 90° clockwise about its centre.
+  const cx = x + CARD_W / 2;
+  const cy = y + CARD_H / 2;
+  return [
+    [cx + CARD_H / 2, cy - CARD_W / 2],
+    [cx + CARD_H / 2, cy + CARD_W / 2],
+    [cx - CARD_H / 2, cy + CARD_W / 2],
+    [cx - CARD_H / 2, cy - CARD_W / 2],
+  ];
+}
+
+/**
+ * The face-up card the other player sees at (x, y) in the streamed picture, if any: the front
+ * field card there, or the top of the graveyard or banishment. Never a hidden card.
+ */
+export function publicCardAt(side: TableSide, x: number, y: number): { card: TCard; corners: Pt[] } | null {
+  for (let i = side.field.length - 1; i >= 0; i--) {
+    const c = side.field[i];
+    const w = c.rested ? CARD_H : CARD_W;
+    const h = c.rested ? CARD_W : CARD_H;
+    const cx = c.x + CARD_W / 2;
+    const cy = c.y + CARD_H / 2;
+    if (Math.abs(x - cx) <= w / 2 && Math.abs(y - cy) <= h / 2) return c.faceDown ? null : { card: c, corners: corners(c.x, c.y, c.rested) };
+  }
+  for (const z of ['graveyard', 'banishment'] as const) {
+    const top = side[z][side[z].length - 1];
+    const s = SLOTS[z];
+    if (top && !top.faceDown && x >= s.x && x <= s.x + CARD_W && y >= s.y && y <= s.y + CARD_H) return { card: top, corners: corners(s.x, s.y, false) };
+  }
+  return null;
+}
+
+export interface DrawImages {
+  /** A card's picture, if loaded. */
+  face: (edition: string) => CanvasImageSource | null;
+  /** The sleeve picture, if any and loaded. */
+  back: CanvasImageSource | null;
+}
+
+function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, r);
+}
+
+function drawBack(ctx: CanvasRenderingContext2D, img: CanvasImageSource | null, x: number, y: number, w: number, h: number) {
+  const r = Math.max(3, w * 0.06);
+  ctx.save();
+  roundRect(ctx, x, y, w, h, r);
+  ctx.clip();
+  if (img) ctx.drawImage(img, x, y, w, h);
+  else {
+    const g = ctx.createLinearGradient(x, y, x + w, y + h);
+    g.addColorStop(0, '#2a2140');
+    g.addColorStop(1, '#151020');
+    ctx.fillStyle = g;
+    ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = 'rgba(242, 193, 78, 0.35)';
+    ctx.beginPath();
+    ctx.arc(x + w / 2, y + h / 2, w * 0.16, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#3b2f55';
+    ctx.lineWidth = Math.max(2, w * 0.035);
+    ctx.strokeRect(x, y, w, h);
+  }
+  ctx.restore();
+}
+
+function drawFace(ctx: CanvasRenderingContext2D, img: CanvasImageSource | null, x: number, y: number, w: number, h: number) {
+  ctx.save();
+  roundRect(ctx, x, y, w, h, Math.max(3, w * 0.06));
+  ctx.clip();
+  if (img) ctx.drawImage(img, x, y, w, h);
+  else {
+    ctx.fillStyle = '#2a303b';
+    ctx.fillRect(x, y, w, h);
+  }
+  ctx.restore();
+}
+
+function label(ctx: CanvasRenderingContext2D, text: string, count: number, x: number, y: number) {
+  ctx.font = '15px "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = '#94a3b8';
+  ctx.textBaseline = 'top';
+  ctx.fillText(text, x, y);
+  const w = ctx.measureText(text + ' ').width;
+  ctx.font = 'bold 15px "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = '#e9ecf1';
+  ctx.fillText(String(count), x + w, y);
+}
+
+/** Draws the other player's view of `side` (STREAM_W × STREAM_H). */
+export function drawPublicView(ctx: CanvasRenderingContext2D, side: TableSide, images: DrawImages) {
+  ctx.clearRect(0, 0, STREAM_W, STREAM_H);
+  ctx.fillStyle = '#0b0d11';
+  ctx.fillRect(0, 0, STREAM_W, STREAM_H);
+  const bg = ctx.createLinearGradient(0, 0, BOARD_W * 0.6, BOARD_H);
+  bg.addColorStop(0, '#1b2430');
+  bg.addColorStop(0.6, '#121820');
+  bg.addColorStop(1, '#0f141b');
+  ctx.fillStyle = bg;
+  roundRect(ctx, 0, 0, BOARD_W, BOARD_H, 18);
+  ctx.fill();
+  ctx.strokeStyle = '#263140';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Slots and piles.
+  ctx.setLineDash([8, 6]);
+  ctx.lineWidth = 2;
+  for (const z of PILES) {
+    ctx.strokeStyle = '#334155';
+    roundRect(ctx, SLOTS[z].x, SLOTS[z].y, CARD_W, CARD_H, 9);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = '#2b4a7a';
+  roundRect(ctx, MEMORY.x, MEMORY.y, MEMORY.w, MEMORY.h, 9);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  for (const z of PILES) {
+    const pile = side[z];
+    const { x, y } = SLOTS[z];
+    const top = pile[pile.length - 1];
+    const hidden = z === 'main' || z === 'material';
+    if (pile.length > 1) drawBack(ctx, hidden ? images.back : null, x + 3, y + 3, CARD_W, CARD_H);
+    if (top) {
+      if (hidden || top.faceDown) drawBack(ctx, images.back, x, y, CARD_W, CARD_H);
+      else drawFace(ctx, images.face(top.edition), x, y, CARD_W, CARD_H);
+    }
+    label(ctx, ZONE_NAMES[z], pile.length, x, y + CARD_H + 4);
+  }
+
+  side.memory.forEach((_, i) => drawBack(ctx, images.back, memoryX(i, side.memory.length), MEMORY.y, CARD_W, CARD_H));
+  label(ctx, 'Memory', side.memory.length, MEMORY.x, MEMORY.y + CARD_H + 4);
+
+  for (const c of side.field) {
+    ctx.save();
+    ctx.translate(c.x + CARD_W / 2, c.y + CARD_H / 2);
+    if (c.rested) ctx.rotate(Math.PI / 2);
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+    ctx.shadowBlur = 8;
+    ctx.shadowOffsetY = 2;
+    if (c.faceDown) drawBack(ctx, images.back, -CARD_W / 2, -CARD_H / 2, CARD_W, CARD_H);
+    else drawFace(ctx, images.face(c.edition), -CARD_W / 2, -CARD_H / 2, CARD_W, CARD_H);
+    ctx.restore();
+  }
+
+  // The hand, as backs.
+  const hs = HAND_STRIP;
+  ctx.fillStyle = '#10141a';
+  ctx.fillRect(0, hs.y, STREAM_W, hs.h);
+  ctx.fillStyle = '#232934';
+  ctx.fillRect(0, hs.y, STREAM_W, 1);
+  const n = side.hand.length;
+  label(ctx, 'Hand', n, 20, hs.y + hs.h / 2 - 9);
+  const ch = hs.h - 16;
+  const cw = (ch * CARD_W) / CARD_H;
+  const room = STREAM_W - 260;
+  const step = n > 1 ? Math.min(cw + 6, (room - cw) / (n - 1)) : 0;
+  const left = 130 + (room - (cw + step * Math.max(0, n - 1))) / 2;
+  for (let i = 0; i < n; i++) drawBack(ctx, images.back, left + i * step, hs.y + 8, cw, ch);
+}

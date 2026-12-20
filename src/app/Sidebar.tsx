@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { CameraState } from '../camera/useCamera';
 import { titleCase } from '../data/cardMeta';
 import { IMAGE_HOST } from '../recog/match/loadMatcher';
@@ -33,6 +33,8 @@ interface Props {
   footer?: ReactNode;
   /** How the last scan found its card ("Border search · 34 ms"). */
   scanInfo?: string | null;
+  /** On the virtual tabletop: put a card (from search or the card view) on your field. */
+  onAddToTable?: (card: ShownCard) => void;
 }
 
 const imageOf = (c: ShownCard) => IMAGE_HOST + c.entry.img;
@@ -64,13 +66,19 @@ export function Sidebar(props: Props) {
       )}
       <div className="sidebar-main">
         {ready && searchOpen ? (
-          <CardSearch search={search} onPick={pick} onClose={() => setSearchOpen(false)} />
+          <CardSearch
+            search={search}
+            onPick={pick}
+            onClose={() => setSearchOpen(false)}
+            onAdd={props.onAddToTable}
+            hint={props.onAddToTable ? "Type part of a card's name. Enter shows it; + Field (Shift+Enter) puts it on your tabletop." : undefined}
+          />
         ) : loadError ? (
           <div className="empty error">{loadError}</div>
         ) : !ready ? (
           <div className="empty">Loading card recognition…</div>
         ) : current ? (
-          <CardView card={current} life={props.life} onSetChampion={props.onSetChampion} />
+          <CardView card={current} life={props.life} onSetChampion={props.onSetChampion} onAddToTable={props.onAddToTable} />
         ) : (
           <div className="empty">Click a card on the table to see it here, or search for it by name.</div>
         )}
@@ -103,7 +111,17 @@ export function Sidebar(props: Props) {
   );
 }
 
-function CardView({ card, life, onSetChampion }: { card: ShownCard; life: LifeState; onSetChampion?: (side: Side, card: ShownCard) => void }) {
+function CardView({
+  card,
+  life,
+  onSetChampion,
+  onAddToTable,
+}: {
+  card: ShownCard;
+  life: LifeState;
+  onSetChampion?: (side: Side, card: ShownCard) => void;
+  onAddToTable?: (card: ShownCard) => void;
+}) {
   const m = card.meta;
   const champion = championFromCard(card);
   const typeLine = m ? [m.ty.map(titleCase).join(' '), m.st.length ? `— ${m.st.map(titleCase).join(' ')}` : ''].join(' ').trim() : '';
@@ -149,6 +167,7 @@ function CardView({ card, life, onSetChampion }: { card: ShownCard; life: LifeSt
             </div>
           )}
           {m.tx && <RulesText text={m.tx} />}
+          {onAddToTable && <AddToTable card={card} onAdd={onAddToTable} />}
           {champion && onSetChampion && (
             <div className="set-champion">
               <span className="label">Set as champion for</span>
@@ -165,6 +184,32 @@ function CardView({ card, life, onSetChampion }: { card: ShownCard; life: LifeSt
           )}
         </>
       )}
+    </div>
+  );
+}
+
+/** "Add to my field" for the card shown, with a moment's confirmation. */
+function AddToTable({ card, onAdd }: { card: ShownCard; onAdd: (card: ShownCard) => void }) {
+  const [done, setDone] = useState(false);
+  useEffect(() => {
+    if (!done) return;
+    const t = setTimeout(() => setDone(false), 1200);
+    return () => clearTimeout(t);
+  }, [done]);
+  useEffect(() => setDone(false), [card.key]);
+  return (
+    <div className="set-champion add-to-table">
+      <button
+        type="button"
+        className={done ? 'on' : undefined}
+        onClick={() => {
+          onAdd(card);
+          setDone(true);
+        }}
+        title="Put this card face up on your virtual tabletop's field"
+      >
+        {done ? 'Added to your field ✓' : '+ Add to my field'}
+      </button>
     </div>
   );
 }

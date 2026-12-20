@@ -59,6 +59,19 @@ A gold-edged band across the top of the table view counts each player's **damage
 ### Camera
 The camera button at the top of the sidebar lists your cameras. With no camera chosen, the app takes the first *real* camera and skips virtual ones such as OBS Virtual Camera (that one shows OBS's own output, so the stream would feed back into itself). Plugging a webcam in while the app is on a virtual camera, or none, switches to it automatically. You can still pick a virtual camera by hand.
 
+### Virtual tabletop (no camera)
+No webcam? Open the camera menu and choose **Virtual tabletop**. You play on an on-screen board laid out like Grand Archive's play area: the main deck, graveyard and banishment on the left, the material deck on the right, memory along your edge, and the field in between.
+
+- **Decks:** open the deck menu (top right) and paste a deck list: Omnidex text from shoutatyourdecks.com or ga-scanner's "Copy deck list", or any `4 Card Name` lines. You can also open a .txt file. Decks are kept on this PC.
+- **New game:** shuffles the main deck and puts your level 0 champion on the field. Nothing is drawn: draw your hand yourself (`7`) when you're ready.
+- **Drag** any card: from your hand, the field, memory, the top of a pile, or a pile you're looking through.
+- **Keys:** `1`–`9` draw that many. With the pointer on a card, `F` flips it and `R` rests it.
+- **Face down:** press `F` on a card in your hand before you play it. You still see a face-down card, marked "Face down".
+- **Piles:** click the material deck, graveyard or banishment to look through it. Point at the main deck for Draw, Glimpse, Shuffle and Search, or double-click it to draw (right-click it for the same menu). **Glimpse** shows the top cards of your deck, as many as you choose: drag them into a new order or to the bottom row, then press Done.
+- **Card back:** choose any picture as your sleeve in the deck menu.
+- Click a card to read it in the sidebar.
+- **Make a card:** search for any card (`/`) and press **+ Field** beside it (or Shift+Enter), or **+ Add to my field** under a card you're reading. It goes face up on a free spot of your field: for tokens, or anything an effect creates. In a match your opponent sees it like any other card.
+
 ## Streaming with OBS
 1. Open the app in its own window with no browser bars: the desktop app started with `--1080p` (e.g. `npm run app:dev -- --1080p`), or
    `chrome --app=http://localhost:5173/?layout=1080p`.
@@ -105,6 +118,13 @@ Players meet in the **lobby**. Create a **public** room (give it a name, and it'
 - **Top:** a shared life counter. Each player picks their own champion, and either player can change either total, as at a real table. The host chooses who goes first. **End turn** (`E`) passes the turn.
 - **Sidebar:** the card view, the mic picker and the chat log.
 - **Leaving:** if a player leaves or their app crashes, they can rejoin with the same code. The game state comes back from the host.
+
+### Virtual tabletop in a match
+A player without a camera chooses **Virtual tabletop** in the camera menu. They play on it in their own tile. Their opponent, and any spectators, receive it as that player's video, drawn the way the opponent should see it: the hand, memory, decks and face-down cards show only the card back (their sleeve).
+- When someone clicks a card on that video, the tabletop player's app answers from the game itself rather than reading the picture. The answer is exact, and it never names a face-down or hidden card.
+- Pointing (right-click) works on the tabletop both ways.
+- On the tabletop the number keys draw cards, so use the left rail to change view.
+- `npm run test:tabletop` checks all of this with one player on the tabletop and the other on a fake camera.
 
 ### Spectators
 When creating a room, the host can tick **Allow spectators** (on by default; up to 4). Games that allow them are listed in the lobby with a **Watch** button, also while the game is on ("Alice vs Bob"). A private room can be watched with its code: type it under *Join with a code* and press **Watch**.

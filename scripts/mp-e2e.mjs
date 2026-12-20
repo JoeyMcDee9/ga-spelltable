@@ -8,6 +8,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { connectWindow } from './e2e-window.mjs';
 
 const shots = process.argv[2] ?? fs.mkdtempSync(path.join(os.tmpdir(), 'ah-mp-'));
 fs.mkdirSync(shots, { recursive: true });
@@ -22,81 +23,19 @@ const child = spawn(process.execPath, ['scripts/mp-test.mjs', '--debug', '--fake
 child.stdout.on('data', (d) => process.env.VERBOSE && process.stdout.write(d));
 child.stderr.on('data', (d) => process.env.VERBOSE && process.stderr.write(d));
 
-async function connect(port) {
-  let page;
-  for (let i = 0; i < 120 && !page; i++) {
-    try {
-      page = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((t) => t.type === 'page');
-    } catch {
-      /* not up yet */
-    }
-    if (!page) await sleep(500);
-  }
-  if (!page) throw new Error(`no page on port ${port}`);
-  const ws = new WebSocket(page.webSocketDebuggerUrl);
-  await new Promise((r) => ws.addEventListener('open', r));
-  let id = 0;
-  const pending = new Map();
-  const errors = [];
-  ws.addEventListener('message', (e) => {
-    const m = JSON.parse(e.data);
-    if (m.id && pending.has(m.id)) {
-      pending.get(m.id)(m);
-      pending.delete(m.id);
-    } else if (m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text);
-  });
-  const send = (method, params = {}) =>
-    new Promise((r) => {
-      const i = ++id;
-      pending.set(i, r);
-      ws.send(JSON.stringify({ id: i, method, params }));
-    });
-  await send('Runtime.enable');
-  const evalv = async (expression) => (await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })).result.result?.value;
-  const w = {
-    errors,
-    eval: evalv,
-    async waitFor(expr, ms = 20000) {
-      const end = Date.now() + ms;
-      while (Date.now() < end) {
-        if (await evalv(expr)) return true;
-        await sleep(250);
-      }
-      return false;
-    },
-    async click(selector) {
-      const r = await evalv(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return null; el.scrollIntoView({block:'nearest'}); const b = el.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()`);
-      if (!r) throw new Error(`no element ${selector}`);
-      await w.mouse(r.x, r.y);
-    },
-    async mouse(x, y, button = 'left') {
-      for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button, clickCount: 1 });
-    },
-    async type(selector, text) {
-      await evalv(`document.querySelector(${JSON.stringify(selector)}).focus(); document.querySelector(${JSON.stringify(selector)}).select?.()`);
-      await send('Input.insertText', { text });
-    },
-    async key(key, code, vk) {
-      await send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, windowsVirtualKeyCode: vk, text: key.length === 1 ? key : key === 'Enter' ? '\r' : undefined });
-      await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: vk });
-    },
-    async shot(name) {
-      const s = await send('Page.captureScreenshot', { format: 'png' });
-      fs.writeFileSync(path.join(shots, `${name}.png`), Buffer.from(s.result.data, 'base64'));
-    },
-    /** Screen point of (fx, fy) (0..1 of the video frame) in the tile for `seat` ('host' | 'guest'). */
-    async tilePoint(seat, fx, fy) {
-      return evalv(`(() => { const v = document.querySelector('.tile.${seat} video'); if (!v || !v.videoWidth) return null; const r = v.getBoundingClientRect(); const s = Math.min(r.width / v.videoWidth, r.height / v.videoHeight); const ox = r.left + (r.width - v.videoWidth * s) / 2, oy = r.top + (r.height - v.videoHeight * s) / 2; return { x: ox + v.videoWidth * ${fx} * s, y: oy + v.videoHeight * ${fy} * s }; })()`);
-    },
-    close: () => ws.close(),
-  };
-  return w;
-}
-
 const text = (sel) => `(document.querySelector(${JSON.stringify(sel)})?.innerText ?? '')`;
 
 try {
+  const connect = (port) => connectWindow(port, shots);
   const [a, b, c] = [await connect(9401), await connect(9402), await connect(9403)];
+  // The players use their (fake) cameras, whatever an earlier run (the tabletop test) left set.
+  for (const w of [a, b]) {
+    await w.waitFor(`!!document.querySelector('.lobby')`);
+    if (await w.eval(`localStorage.getItem('archived-historia.camera.source') === 'tabletop'`)) {
+      await w.eval(`localStorage.removeItem('archived-historia.camera.source'); location.reload()`);
+      await sleep(1500);
+    }
+  }
   // MP_DETECT=border|classic: how the windows find a clicked card (Settings → Card finding).
   if (process.env.MP_DETECT) {
     for (const w of [a, b, c]) {
