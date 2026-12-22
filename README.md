@@ -23,7 +23,7 @@ The same app also runs as an Electron desktop app. It's a window with no browser
 npm run app:dev          # Vite with hot reload, inside the desktop window
 npm run app:start        # build, then run the built app
 npm run dist:win         # Windows installer  → release/Archived-Historia-Setup-<version>.exe
-npm run dist:linux       # AppImage + .deb     → release/  (run this on Linux or in Linux CI)
+npm run dist:linux       # AppImage + .deb     → release/Archived-Historia-<version>.AppImage / .deb  (Linux only)
 ```
 
 Flags (for the dev scripts, put them after `--`, e.g. `npm run app:dev -- --testtable`; the installed exe takes them directly):
@@ -35,7 +35,7 @@ Keys in the window: `F11` fullscreen, `Ctrl+R` reload, `Ctrl+Shift+I` dev tools.
 Notes:
 - The built page is served from `app://archived-historia/`. Settings and life totals are stored per origin, so the desktop app and the browser version keep separate settings.
 - The only permission granted is camera/microphone; links open in your normal browser.
-- **Updates:** the installed app checks this repo's GitHub releases each time it starts. A newer version downloads in the background, and the home screen and lobby offer *Restart to update* (otherwise it installs when you quit). To release one: bump `"version"` in `package.json`, write the notes in `release-notes/v<version>.md`, then run `npm run release:win`. It builds the installer and publishes it with `gh` as release `v<version>`.
+- **Updates:** the installed app checks this repo's GitHub releases each time it starts. A newer version downloads in the background, and the home screen and lobby offer *Restart to update* (otherwise it installs when you quit). To release one: bump `"version"` in `package.json`, write the notes in `release-notes/v<version>.md`, then run `npm run release:win`. It builds the installer and publishes it with `gh` as release `v<version>`. Publishing the release starts the **Linux release** GitHub Actions workflow (`.github/workflows/linux-release.yml`), which builds the AppImage and .deb on Ubuntu and attaches them, with `latest-linux.yml`, a few minutes later. Installed AppImages update themselves like the Windows app; the .deb updates by installing the new one.
 - The installer isn't code-signed yet, so Windows SmartScreen will warn on first run ("More info → Run anyway"). There's no custom icon yet either.
 
 ### Controls
