@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { CardMetaFile } from '../data/cardMeta';
 import type { IndexEntry } from '../recog/match/types';
-import { buildLookup, parseDeckList } from './deckList';
+import { buildLookup, deckSetup, moveCopies, parseDeckList, setupFromList } from './deckList';
 import { MEMORY, SLOTS, memoryX } from './layout';
-import { publicCardAt, streamHandSlot } from './tableCanvas';
+import { publicCardAt, publicPileAt, streamHandSlot } from './tableCanvas';
 import { applyTable, cardCounters, CHAMPION_SPOT, cleanSide, counterText, emptySide, freeSpot, isTableSide, setupGame, type TCard, type TableSide } from './table';
 
 const card = (id: string, extra: Partial<TCard> = {}): TCard => ({ id, key: `k-${id}`, edition: `e-${id}`, faceDown: false, rested: false, x: 0, y: 0, ...extra });
@@ -178,6 +178,25 @@ describe('counters and revealing', () => {
     expect(publicCardAt(s, memoryX(0, 1) + 50, MEMORY.y + 50)?.card.id).toBe('m1');
     expect(publicCardAt(side(), memoryX(0, 1) + 50, MEMORY.y + 50)).toBeNull();
   });
+
+  it('lets the opponent look through the graveyard and banishment, never naming a face-down card', () => {
+    const s: TableSide = { ...emptySide(), graveyard: [card('g1'), card('g2')], banishment: [card('b1'), card('b2', { faceDown: true })] };
+    const at = (z: 'graveyard' | 'banishment') => [SLOTS[z].x + 60, SLOTS[z].y + 80] as const;
+    expect(publicPileAt(s, ...at('graveyard'))).toEqual({ zone: 'graveyard', cards: [s.graveyard[1], s.graveyard[0]] });
+    expect(publicPileAt(s, ...at('banishment'))).toEqual({ zone: 'banishment', cards: [null, s.banishment[0]] });
+    // The top card face down: nothing to name, but the pile is still there to look through.
+    expect(publicCardAt(s, ...at('banishment'))).toBeNull();
+    expect(publicPileAt(emptySide(), ...at('graveyard'))).toBeNull();
+    expect(publicPileAt(s, 800, 400)).toBeNull();
+  });
+
+  it('applies a batch of moves as one change', () => {
+    const s: TableSide = { ...emptySide(), field: [card('a', { x: 100, y: 100 }), card('b', { x: 300, y: 100 })] };
+    const next = applyTable(s, { t: 'batch', actions: [{ t: 'rest', id: 'a' }, { t: 'rest', id: 'b' }, { t: 'move', id: 'a', to: 'graveyard' }] });
+    expect(next.field.map((c) => [c.id, c.rested])).toEqual([['b', true]]);
+    expect(next.graveyard.map((c) => [c.id, c.rested])).toEqual([['a', false]]);
+    expect(applyTable(s, { t: 'batch', actions: [] })).toBe(s);
+  });
 });
 
 describe('new game', () => {
@@ -226,6 +245,32 @@ describe('deck lists', () => {
     expect(d.material.map((c) => c.key)).toEqual(['spark', 'blade']);
     expect(d.main).toEqual([{ key: 'fire', edition: 'e-fire', qty: 3 }]);
     expect(d.unknown).toEqual(['2 Not A Card']);
+  });
+
+  describe('the sideboard, before a game', () => {
+    const list = '# Material Deck\n1 Spark Alight\n\n# Main Deck\n4 Spirit of Fire\n\n# Sideboard\n1 Lorraine, Blademaster\n2 Spirit of Fire\n';
+
+    it('moves copies between the deck and the sideboard', () => {
+      const d = setupFromList(list, lookup);
+      const one = moveCopies(d, 'fire', 'main', 'side');
+      expect(one.main).toEqual([{ key: 'fire', edition: 'e-fire', qty: 3 }]);
+      expect(one.side.find((c) => c.key === 'fire')?.qty).toBe(3);
+      // Every copy (more than it has is all of them): it leaves the main deck.
+      const all = moveCopies(d, 'fire', 'main', 'side', 99);
+      expect(all.main).toEqual([]);
+      expect(all.side.find((c) => c.key === 'fire')?.qty).toBe(6);
+      // A card that isn't there changes nothing.
+      expect(moveCopies(d, 'spark', 'side', 'main')).toBe(d);
+      const regalia = moveCopies(d, 'blade', 'side', 'material');
+      expect(regalia.material.map((c) => c.key)).toEqual(['spark', 'blade']);
+      expect(regalia.side.map((c) => c.key)).toEqual(['fire']);
+    });
+
+    it("reads an older saved deck's sideboard from its list", () => {
+      const d = setupFromList(list, lookup);
+      expect(deckSetup({ material: d.material, main: d.main, text: list }, lookup).side).toEqual(d.side);
+      expect(deckSetup({ material: d.material, main: d.main, side: [], text: list }, lookup).side).toEqual([]);
+    });
   });
 });
 

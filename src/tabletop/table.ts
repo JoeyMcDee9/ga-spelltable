@@ -126,7 +126,9 @@ export type TableAction =
   | { t: 'arrange'; top: string[]; bottom: string[] }
   /** A new card on the field (made from the card search: a token, or any card an effect makes). */
   | { t: 'create'; card: TCard }
-  | { t: 'reset'; side: TableSide };
+  | { t: 'reset'; side: TableSide }
+  /** Several actions as one move (several selected cards at once): one step to undo. */
+  | { t: 'batch'; actions: TableAction[] };
 
 export type Rng = () => number;
 
@@ -264,6 +266,8 @@ export function applyTable(side: TableSide, a: TableAction, rng: Rng = Math.rand
     }
     case 'reset':
       return a.side;
+    case 'batch':
+      return a.actions.reduce((s, x) => applyTable(s, x, rng), side);
   }
 }
 

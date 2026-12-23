@@ -32,6 +32,12 @@ export interface ScanPoint extends Point {
   target: ScanTarget;
 }
 
+/** Another player's graveyard or banishment on their virtual tabletop, top card first; null = face down. */
+export interface SeenPile {
+  zone: 'graveyard' | 'banishment';
+  cards: (ShownCard | null)[];
+}
+
 /** What's under a point: a card (with the matched outline), or why not. */
 export type Identified = (
   | { ok: true; card: ShownCard; confidence: 'strong' | 'possible'; alternatives: ShownCard[]; quad: Quad }
@@ -39,6 +45,8 @@ export type Identified = (
 ) & {
   /** How it was found and how long it took, e.g. "Border search · 34 ms" (local scans). */
   how?: string;
+  /** The click was on a pile of a virtual tabletop: all of it, to look through. */
+  pile?: SeenPile;
 };
 
 const NO_CARD = "Couldn't find a card there. Press / to search by name.";
@@ -59,6 +67,8 @@ export interface ScanState {
   message: string | null;
   /** How the last scan found its card ("Border search · 34 ms"), for comparing methods. */
   lastScan: string | null;
+  /** The pile the last click was on (another player's virtual tabletop), until the next click. */
+  pile: SeenPile | null;
 }
 
 const HISTORY = 8;
@@ -76,6 +86,7 @@ export function useClickScan() {
     history: [],
     message: null,
     lastScan: null,
+    pile: null,
   });
   const matcher = useRef<Matcher | null>(null);
   const meta = useRef<CardMetaFile | null>(null);
@@ -186,13 +197,16 @@ export function useClickScan() {
   const present = useCallback((result: Identified, target: ScanTarget) => {
     const id = ++outlineId.current;
     setState((s) => {
+      const pile = result.pile ?? null;
       if (!result.ok) {
         return {
           ...s,
           scanning: null,
           outline: result.quad ? { quad: result.quad, ok: false, id, target } : null,
-          message: result.reason === 'nocard' ? NO_CARD : UNRECOGNISED,
+          // A pile whose top card is face down: no card to name, but the pile can be looked through.
+          message: pile ? null : result.reason === 'nocard' ? NO_CARD : UNRECOGNISED,
           lastScan: result.how ?? null,
+          pile,
         };
       }
       const card = result.card;
@@ -206,6 +220,7 @@ export function useClickScan() {
         history: [card, ...s.history.filter((h) => h.key !== card.key)].slice(0, HISTORY),
         message: null,
         lastScan: result.how ?? null,
+        pile,
       };
     });
   }, []);
@@ -234,7 +249,7 @@ export function useClickScan() {
   );
 
   const dismissMessage = useCallback(() => setState((s) => ({ ...s, message: null })), []);
-  const clear = useCallback(() => setState((s) => ({ ...s, current: null, alternatives: [], outline: null, confidence: null })), []);
+  const clear = useCallback(() => setState((s) => ({ ...s, current: null, alternatives: [], outline: null, confidence: null, pile: null })), []);
 
   return { state, scan, identify, show, search, searchChampions, cardByEdition, cardByKey, clear, dismissMessage };
 }

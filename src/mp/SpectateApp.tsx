@@ -2,16 +2,16 @@ import { useEffect, useRef, useState } from 'react';
 import { championFromCard } from '../app/ChampionPicker';
 import { LifeCounter } from '../app/LifeCounter';
 import { Sidebar } from '../app/Sidebar';
-import { useClickScan, type Identified, type ScanTarget, type ShownCard } from '../app/useClickScan';
+import { useClickScan, type Identified, type ScanTarget } from '../app/useClickScan';
 import type { ChampionPick, LifeState, PlayerLife } from '../app/useLife';
 import { useSettings } from '../app/useSettings';
-import type { Quad } from '../recog/detect/quad';
 import type { Point } from '../recog/geometry';
 import { ChatLog } from './ChatLog';
 import { DisplayRail, type DisplayMode } from './DisplayRail';
 import { nameOf } from './game/gameState';
 import { MatchStage, type TileInfo } from './MatchStage';
 import type { Role } from './protocol';
+import { identifiedFromReply } from './scanReply';
 import { useSpectate, type SpectateOptions } from './useSpectate';
 
 interface Props {
@@ -46,18 +46,7 @@ export function SpectateApp({ options, onLeave }: Props) {
     void scan.scan(video, point, targetOf(role), async (): Promise<Identified | null> => {
       const w = video.videoWidth;
       const h = video.videoHeight;
-      const r = await watch.requestScan(role, point.x / w, point.y / h);
-      if (!r) return null;
-      if (!r.ok) return r.reason === 'nocard' || r.reason === 'unrecognised' ? { ok: false, reason: r.reason } : null;
-      const card = scan.cardByEdition(r.edition);
-      if (!card) return null;
-      return {
-        ok: true,
-        card,
-        confidence: r.confidence,
-        alternatives: r.alts.map(scan.cardByEdition).filter((c): c is ShownCard => !!c),
-        quad: r.quad.map(([x, y]) => ({ x: x * w, y: y * h })) as Quad,
-      };
+      return identifiedFromReply(await watch.requestScan(role, point.x / w, point.y / h), w, h, scan.cardByEdition);
     });
 
   // ---- keys ----
@@ -188,6 +177,7 @@ export function SpectateApp({ options, onLeave }: Props) {
         ready={state.ready}
         loadError={state.loadError}
         scanInfo={state.lastScan}
+        pile={state.pile}
         onShow={scan.show}
         search={scan.search}
         searchOpen={searchOpen}

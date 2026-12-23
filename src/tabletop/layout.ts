@@ -13,6 +13,12 @@ export const SLOTS: Record<PileZone, { x: number; y: number }> = {
 };
 export const MEMORY = { x: 330, y: 612, w: BOARD_W - 660, h: CARD_H };
 
+/** The turn phases printed along the top of the play area, as on Grand Archive's playmat (5b, Combat, branches off Main). */
+export const PHASES = ['Wake Up', 'Materialize', 'Recollection', 'Draw', 'Main', 'End'];
+export const PHASE_MAIN = 4;
+/** The phase diagram: centred on x, its title's top at y (board units). */
+export const PHASE_DIAGRAM = { x: BOARD_W / 2, y: 22 };
+
 /** Memory's cards side by side, centred: the left edge of card `i` of `n`. */
 export function memoryX(i: number, n: number): number {
   const step = n > 1 ? Math.min(CARD_W + 10, (MEMORY.w - CARD_W) / (n - 1)) : 0;

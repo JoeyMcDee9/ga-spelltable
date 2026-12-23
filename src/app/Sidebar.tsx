@@ -8,7 +8,7 @@ import { CardSearch, SearchIcon } from './CardSearch';
 import { championFromCard } from './ChampionPicker';
 import type { LifeState, Side } from './useLife';
 import { RulesText } from './RulesText';
-import type { ShownCard } from './useClickScan';
+import type { SeenPile, ShownCard } from './useClickScan';
 
 interface Props {
   current: ShownCard | null;
@@ -35,6 +35,8 @@ interface Props {
   scanInfo?: string | null;
   /** On the virtual tabletop: put a card (from search or the card view) on your field. */
   onAddToTable?: (card: ShownCard) => void;
+  /** Another player's graveyard or banishment (clicked on their virtual tabletop), to look through. */
+  pile?: SeenPile | null;
 }
 
 const imageOf = (c: ShownCard) => IMAGE_HOST + c.entry.img;
@@ -96,6 +98,7 @@ export function Sidebar(props: Props) {
           </div>
         )}
         {!searchOpen && current && props.scanInfo && <div className="scan-info">Found by {props.scanInfo}</div>}
+        {!searchOpen && props.pile && <PileList pile={props.pile} current={current} onShow={onShow} />}
       </div>
       {history.length > 1 && (
         <div className="history">
@@ -108,6 +111,31 @@ export function Sidebar(props: Props) {
       )}
       {props.footer}
     </aside>
+  );
+}
+
+/** Another player's graveyard or banishment, top card first: click one to read it. Face-down cards stay unnamed. */
+function PileList({ pile, current, onShow }: { pile: SeenPile; current: ShownCard | null; onShow: (card: ShownCard) => void }) {
+  const n = pile.cards.length;
+  return (
+    <div className="pile-list">
+      <div className="label">
+        {pile.zone === 'graveyard' ? 'Graveyard' : 'Banishment'} · {n} {n === 1 ? 'card' : 'cards'} · top first
+      </div>
+      <div className="pile-grid">
+        {pile.cards.map((c, i) =>
+          c ? (
+            <button key={i} type="button" className={c.key === current?.key ? 'active' : undefined} onClick={() => onShow(c)} title={c.entry.n}>
+              <img src={imageOf(c)} alt={c.entry.n} loading="lazy" />
+            </button>
+          ) : (
+            <div key={i} className="pile-hidden" title="Banished face down: only its owner sees it">
+              Face down
+            </div>
+          ),
+        )}
+      </div>
+    </div>
   );
 }
 

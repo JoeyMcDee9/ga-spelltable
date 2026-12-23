@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { loadCardMeta } from '../data/cardMeta';
 import { getCardIndex } from '../recog/match/loadMatcher';
 import { buildLookup, type CardLookup } from './deckList';
-import { applyTable, cleanSide, emptySide, freeSpot, isTableSide, newCardId, setupGame, type PlayableDeck, type TableAction, type TableSide } from './table';
+import { applyTable, cleanSide, emptySide, freeSpot, isTableSide, newCardId, setupGame, type DeckEntry, type PlayableDeck, type TableAction, type TableSide } from './table';
 
 /** A deck saved on this PC. */
 export interface SavedDeck extends PlayableDeck {
@@ -10,6 +10,8 @@ export interface SavedDeck extends PlayableDeck {
   name: string;
   /** The list as it was imported, for editing it again. */
   text: string;
+  /** The sideboard: kept with the deck, off the table, for swapping cards in before a game. Missing in decks saved before it was kept. */
+  side?: DeckEntry[];
 }
 
 const DECKS_KEY = 'archived-historia.decks';
@@ -27,7 +29,7 @@ function load<T>(key: string, check: (v: unknown) => v is T, fallback: T): T {
   }
 }
 const isDecks = (v: unknown): v is SavedDeck[] =>
-  Array.isArray(v) && v.every((d) => d && typeof d.id === 'string' && typeof d.name === 'string' && Array.isArray(d.main) && Array.isArray(d.material));
+  Array.isArray(v) && v.every((d) => d && typeof d.id === 'string' && typeof d.name === 'string' && Array.isArray(d.main) && Array.isArray(d.material) && (d.side === undefined || Array.isArray(d.side)));
 const isSaved = (v: unknown): v is { deckId: string | null; side: TableSide } =>
   !!v && typeof v === 'object' && isTableSide((v as { side: unknown }).side);
 
@@ -100,7 +102,8 @@ export function useTable(lookup: CardLookup | null) {
     setSide((s) => applyTable(s, { t: 'create', card: { id: newCardId(), key, edition, faceDown: false, rested: false, ...freeSpot(s) } }));
   }, [setSide]);
 
-  const saveDeck = useCallback((deck: SavedDeck) => setDecks((list) => [deck, ...list.filter((d) => d.id !== deck.id)]), []);
+  /** A new deck goes first in the list; a saved one is updated in its place. */
+  const saveDeck = useCallback((deck: SavedDeck) => setDecks((list) => (list.some((d) => d.id === deck.id) ? list.map((d) => (d.id === deck.id ? deck : d)) : [deck, ...list])), []);
   const deleteDeck = useCallback((id: string) => setDecks((list) => list.filter((d) => d.id !== id)), []);
   const clearTable = useCallback(() => {
     setSide(emptySide());

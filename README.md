@@ -63,8 +63,13 @@ The camera button at the top of the sidebar lists your cameras. With no camera c
 No webcam? Open the camera menu and choose **Virtual tabletop**. You play on an on-screen board laid out like Grand Archive's play area: the main deck, graveyard and banishment on the left, the material deck on the right, memory along your edge, and the field in between.
 
 - **Decks:** open the deck menu (top right) and paste a deck list: Omnidex text from shoutatyourdecks.com or ga-scanner's "Copy deck list", or any `4 Card Name` lines. You can also open a .txt file. Decks are kept on this PC.
-- **New game:** shuffles the main deck and puts your level 0 champion on the field face down: press `F` on it to turn it up when the game begins. Nothing is drawn: draw your hand yourself (`7`) when you're ready.
+- **Sideboard:** cards under a sideboard heading in the list (`# Sideboard`), and songs in a list without headings, are kept with the deck as its sideboard, off the table.
+- **Deck check:** New game, Play and Import first show the deck: the material and main decks on top, the sideboard below. Click a card (or drag it) to move one copy across; Shift-click moves every copy, and right-click reads it. A card from the sideboard goes to the material deck if it's a champion, regalia or mastery, else to the main deck. **Start game** (or Enter) sets the table up, and the deck keeps your swaps for its next game. **Reset to list** puts every card back where the imported list had it.
+- **Starting:** shuffles the main deck and puts your level 0 champion on the field face down: press `F` on it to turn it up when the game begins. Nothing is drawn: draw your hand yourself (`7`) when you're ready.
 - **Drag** any card: from your hand, the field, memory, the top of a pile, or a pile you're looking through.
+- **Select several** field cards: drag a box on the bare field, like on a desktop, or Ctrl+click cards to add them (Ctrl+click a selected card to take it out; Ctrl+box adds to the selection). Drag any selected card and they all move, keeping their places, or drop them together on a pile, your hand or memory. With the pointer on a selected card, `F` and `R` turn the whole selection (all one way) and `B`/`D`/`C` put a counter on each. A plain click on a card, or Escape, ends the selection. One Undo takes back the whole move.
+- **Recollect:** the button on the memory box's top-right corner (shown while memory has cards) puts every card in memory back into your hand, for the Recollection phase. One Undo takes it back.
+- **Turn phases:** printed along the top of the play area, as on the playmat (Wake Up → Materialize → Recollection → Draw → Main ⇄ 5b. Combat → End).
 - **Keys:** `1`–`9` draw that many. With the pointer on a card, `F` flips it and `R` rests it.
 - **Right-click a card** (field, hand or memory) for everything you can do to it: flip, rest, counters, reveal, point at it, or put it in your hand, graveyard, banishment, memory, or on the top or bottom of your deck.
 - **Counters** on field cards: with the pointer on the card, `B` adds a buff counter, `D` damage and `C` a plain counter; hold Shift to take one off. They show on the card for you and your opponent, and go away when the card leaves the field.
@@ -72,7 +77,7 @@ No webcam? Open the camera menu and choose **Virtual tabletop**. You play on an 
   - **Colours:** click the dot beside any counter in that menu to colour it.
 - **Reveal:** `V` on a card in your hand or memory shows it to your opponent (ringed in gold, and they can click it to read it) until you press `V` again or it moves.
 - **Undo:** `Ctrl+Z` undoes your last move and `Ctrl+Y` redoes it (also buttons at the top right), up to 100 moves back.
-- **Zoom:** point at a card and a large picture of it appears on the other side of the table. The **Zoom** button turns this off.
+- **Zoom:** point at a card and a large picture of it appears on the other side of the table.
 - **Face down:** press `F` on a card in your hand before you play it. You still see a face-down card, marked "Face down".
 - **Piles:** click the material deck, graveyard or banishment to look through it. Point at the main deck for Draw, Glimpse, Shuffle and Search, or double-click it to draw (right-click it for the same menu). **Glimpse** shows the top cards of your deck, as many as you choose: drag them into a new order or to the bottom row, then press Done.
 - **Card back:** the official Grand Archive back, or choose any picture as your sleeve in the deck menu.
@@ -129,6 +134,7 @@ Players meet in the **lobby**. Create a **public** room (give it a name, and it'
 ### Virtual tabletop in a match
 A player without a camera chooses **Virtual tabletop** in the camera menu. They play on it in their own tile. Their opponent, and any spectators, receive it as that player's video, drawn the way the opponent should see it: the hand, memory, decks and face-down cards show only the card back (their sleeve). Counters show, and so do cards they reveal.
 - When someone clicks a card on that video, the tabletop player's app answers from the game itself rather than reading the picture. The answer is exact, and it never names a face-down or hidden card. Revealed cards in hand or memory can be clicked too.
+- Clicking the tabletop player's **graveyard or banishment** lists the whole pile in the sidebar, top card first: click any card in it to read it. A card banished face down shows only as "Face down".
 - Pointing (right-click) works on the tabletop both ways.
 - On the tabletop the number keys draw cards, so use the left rail to change view.
 - `npm run test:tabletop` checks all of this with one player on the tabletop and the other on a fake camera.

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { deckSize, parseDeckList, type CardLookup } from './deckList';
 import { newCardId } from './table';
 import { CardBack } from './Tabletop';
-import { sleeveFromFile, type TableHook } from './useTable';
+import { sleeveFromFile, type SavedDeck, type TableHook } from './useTable';
 
 const SAMPLE = `# Material Deck
 1 Spark Alight
@@ -13,7 +13,13 @@ const SAMPLE = `# Material Deck
 …`;
 
 /** Decks (import, pick, delete), a new game, and the card back. */
-export function DeckPanel({ table, lookup, onClose }: { table: TableHook; lookup: CardLookup; onClose: () => void }) {
+export function DeckPanel({ table, lookup, onClose, onSetup }: {
+  table: TableHook;
+  lookup: CardLookup;
+  onClose: () => void;
+  /** Opens the deck check for a new game with this deck (the game starts from there). */
+  onSetup: (deck: SavedDeck, notice?: string) => void;
+}) {
   const [text, setText] = useState('');
   const [name, setName] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
@@ -33,19 +39,16 @@ export function DeckPanel({ table, lookup, onClose }: { table: TableHook; lookup
       run();
     } else setConfirm(id);
   };
-  const inGame = table.side.field.length + table.side.hand.length + table.side.main.length > 0;
-
   const importDeck = () => {
     const parsed = parseDeckList(text, lookup);
     const cards = deckSize(parsed.main) + deckSize(parsed.material);
     if (!cards) return setProblem(parsed.unknown.length ? `No cards found. Unknown: ${parsed.unknown.slice(0, 3).join('; ')}` : 'Paste a deck list first.');
-    const deck = { id: newCardId(), name: name.trim() || parsed.name || `Deck ${table.decks.length + 1}`, text, material: parsed.material, main: parsed.main };
+    const deck = { id: newCardId(), name: name.trim() || parsed.name || `Deck ${table.decks.length + 1}`, text, material: parsed.material, main: parsed.main, side: parsed.side };
     table.saveDeck(deck);
-    table.newGame(deck);
     setText('');
     setName('');
-    setProblem(parsed.unknown.length ? `Imported. These lines weren't cards and were left out: ${parsed.unknown.join('; ')}` : null);
-    if (!parsed.unknown.length) onClose();
+    setProblem(null);
+    onSetup(deck, parsed.unknown.length ? `These lines weren't cards and were left out: ${parsed.unknown.join('; ')}` : undefined);
   };
 
   return (
@@ -60,9 +63,7 @@ export function DeckPanel({ table, lookup, onClose }: { table: TableHook; lookup
           <span>
             Playing <b>{table.deck.name}</b>
           </span>
-          <button type="button" onClick={() => (inGame ? sure('restart', () => table.newGame()) : table.newGame())}>
-            {confirm === 'restart' ? 'Click again to restart' : 'New game'}
-          </button>
+          <button type="button" onClick={() => onSetup(table.deck!)}>New game</button>
         </div>
       )}
 
@@ -73,18 +74,10 @@ export function DeckPanel({ table, lookup, onClose }: { table: TableHook; lookup
               <div>
                 <b>{d.name}</b>
                 <span>
-                  {deckSize(d.material)} material · {deckSize(d.main)} main
+                  {deckSize(d.material)} material · {deckSize(d.main)} main{d.side?.length ? ` · ${deckSize(d.side)} sideboard` : ''}
                 </span>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  if (inGame) sure(`play-${d.id}`, () => (table.newGame(d), onClose()));
-                  else (table.newGame(d), onClose());
-                }}
-              >
-                {confirm === `play-${d.id}` ? 'Click again' : 'Play'}
-              </button>
+              <button type="button" onClick={() => onSetup(d)}>Play</button>
               <button type="button" className="tt-del" onClick={() => sure(`del-${d.id}`, () => table.deleteDeck(d.id))} title="Delete this deck">
                 {confirm === `del-${d.id}` ? 'Delete?' : '×'}
               </button>
@@ -103,7 +96,7 @@ export function DeckPanel({ table, lookup, onClose }: { table: TableHook; lookup
         <button type="button" onClick={() => fileRef.current?.click()}>Open file…</button>
       </div>
       <button type="button" className="tt-import" onClick={importDeck}>
-        Import and play
+        Import
       </button>
       <input
         ref={fileRef}

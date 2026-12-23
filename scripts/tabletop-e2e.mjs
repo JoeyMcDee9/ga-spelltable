@@ -28,6 +28,9 @@ const DECK = `# Material Deck
 4 Flamewreath Call
 4 Shatter the Brittle
 4 Forging Heat
+
+# Sideboard
+2 Forging Heat
 `;
 
 const child = spawn(process.execPath, ['scripts/mp-test.mjs', '--debug', '--spectator', ...(process.env.MP_BUILT ? ['--built'] : [])], { stdio: ['ignore', 'pipe', 'pipe'] });
@@ -85,6 +88,16 @@ try {
   await a.click('.tt-empty button');
   await a.eval(`(() => { const t = document.querySelector('.tt-decks textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t, ${JSON.stringify(DECK)}); t.dispatchEvent(new Event('input', { bubbles: true })); })()`);
   await a.click('.tt-import');
+  // The deck check: deck on top, sideboard below. A moves one Forging Heat into the main deck.
+  check(await a.waitFor(`!!document.querySelector('.tt-setup') && /Sideboard · 2/.test(${text('.tt-setup-row.side')}) && /Main deck · 20/.test(${text('.tt-setup-row.main')})`), 'importing opens the deck check, with the sideboard below');
+  check(await a.eval(`document.querySelectorAll('.tt-field').length === 0`), 'nothing is on the table before the game starts');
+  await a.click('.tt-setup-row.side .tt-setup-card');
+  check(await a.waitFor(`/Main deck · 21/.test(${text('.tt-setup-row.main')}) && /Sideboard · 1/.test(${text('.tt-setup-row.side')})`), 'a click moves a sideboard card into the main deck');
+  check(await a.waitFor(`[...document.querySelectorAll('.tt-setup-card img')].every((i) => i.complete && i.naturalWidth > 0)`, 15000), 'the deck check shows the card pictures');
+  await a.shot('tt-0-deck-check');
+  await a.click('.tt-setup-start');
+  check(await a.waitFor(`JSON.parse(localStorage.getItem('archived-historia.table')).side.main.length === 21`, 5000), 'the game starts with the changed deck');
+  check(await a.eval(`JSON.parse(localStorage.getItem('archived-historia.decks'))[0].side[0].qty === 1`), 'the deck remembers the swap');
   check(await a.waitFor(`document.querySelectorAll('.tt-field').length === 1 && document.querySelectorAll('.tt-hand-card').length === 0`), 'A starts a game: champion on the field, empty hand');
   check(await a.waitFor(`JSON.parse(localStorage.getItem('archived-historia.table')).side.field[0]?.faceDown === true`, 5000), 'the champion starts face down');
 
@@ -175,6 +188,76 @@ try {
   const own = await a.eval(boardPoint(800, 200));
   await a.mouse(own.x, own.y, 'right');
   check(await b.waitFor(`[...document.querySelectorAll('.tile.host .ping .ping-label')].some((t) => t.textContent === 'Alice')`, 5000), "A points on her own tabletop and B sees it");
+
+  // No Zoom button (the large picture is always on); the phase diagram is on the board.
+  check(await a.eval(`![...document.querySelectorAll('.tt-toolbar button')].some((b) => b.textContent.trim() === 'Zoom') && /Turn Phases/.test(${text('.tt-phases')}) && /5b\. Combat/.test(${text('.tt-phases')})`), 'no Zoom button, and the turn phases are on the board');
+
+  // Selecting several field cards: a box drawn on the bare field, then dragging one moves them all.
+  const field0 = await a.eval(`JSON.parse(localStorage.getItem('archived-historia.table')).side.field`);
+  let p0 = await a.eval(boardPoint(200, 220));
+  let p1 = await a.eval(boardPoint(1350, 540));
+  await a.drag(p0.x, p0.y, p1.x, p1.y);
+  check(await a.waitFor(`document.querySelectorAll('.tt-field.selected').length === ${field0.length}`), `a box on the field selects its ${field0.length} cards`);
+  await a.shot('tt-6-selection');
+  const grabbed = field0.find((x) => x.id === champion);
+  p0 = await a.eval(boardPoint(grabbed.x + 60, grabbed.y + 84));
+  p1 = await a.eval(boardPoint(grabbed.x + 60, grabbed.y + 84 - 100));
+  await a.drag(p0.x, p0.y, p1.x, p1.y);
+  check(
+    await a.waitFor(`(() => { const f = JSON.parse(localStorage.getItem('archived-historia.table')).side.field; const was = ${JSON.stringify(field0)}; return f.length === was.length && was.every((w) => { const n = f.find((x) => x.id === w.id); return n && Math.abs(n.x - w.x) < 3 && Math.abs(n.y - (w.y - 100)) < 4; }); })()`, 5000),
+    'dragging one selected card moves the whole selection',
+  );
+  // Ctrl+click takes a card out of the selection (and puts it back); Escape ends it.
+  const upNow = await a.eval(centre(`[data-card="${up.id}"]`));
+  await a.mouse(upNow.x, upNow.y, 'left', 2);
+  check(await a.waitFor(`document.querySelectorAll('.tt-field.selected').length === ${field0.length - 1} && !document.querySelector('[data-card="${up.id}"]').classList.contains('selected')`), 'Ctrl+click deselects a selected card');
+  await a.mouse(upNow.x, upNow.y, 'left', 2);
+  check(await a.waitFor(`document.querySelector('[data-card="${up.id}"]').classList.contains('selected')`), 'Ctrl+click selects it again');
+  await a.key('Escape', 'Escape', 27);
+  check(await a.waitFor(`!document.querySelector('.tt-field.selected')`), 'Escape clears the selection');
+
+  // Recollect: two hand cards into memory, then the button on the memory box puts them back.
+  const handBefore = await a.eval(`document.querySelectorAll('.tt-hand-card').length`);
+  for (let i = 0; i < 2; i++) {
+    const h = await a.eval(centre('.tt-hand-card'));
+    const m = await a.eval(boardPoint(800, 690));
+    await a.drag(h.x, h.y, m.x, m.y);
+    await sleep(300);
+  }
+  check(await a.waitFor(`JSON.parse(localStorage.getItem('archived-historia.table')).side.memory.length === 2 && !!document.querySelector('.tt-recollect')`, 5000), 'A puts two cards in memory, and Recollect appears');
+  await a.click('.tt-recollect');
+  check(
+    await a.waitFor(`(() => { const s = JSON.parse(localStorage.getItem('archived-historia.table')).side; return s.memory.length === 0 && s.hand.length === ${handBefore}; })() && !document.querySelector('.tt-recollect')`, 5000),
+    'Recollect puts every memory card back in the hand',
+  );
+
+  // B looks through A's graveyard: A puts two hand cards there; B clicks the pile on A's video.
+  for (let i = 0; i < 2; i++) {
+    const h = await a.eval(centre('.tt-hand-card'));
+    const g = await a.eval(boardPoint(90, 405));
+    await a.drag(h.x, h.y, g.x, g.y);
+    await sleep(300);
+  }
+  check(await a.waitFor(`JSON.parse(localStorage.getItem('archived-historia.table')).side.graveyard.length === 2`, 5000), 'A puts two cards in her graveyard');
+  await sleep(800); // a few frames of the new picture
+  pt = await b.tilePoint('host', 90 / 1600, 405 / 900);
+  await b.mouse(pt.x, pt.y);
+  check(await b.waitFor(`/Graveyard · 2 cards/.test(${text('.pile-list .label')}) && document.querySelectorAll('.pile-grid button img').length === 2`, 10000), "B clicks A's graveyard and sees both cards in it");
+  await b.click('.pile-grid button:last-child');
+  const bottomName = await nameOf(await a.eval(`JSON.parse(localStorage.getItem('archived-historia.table')).side.graveyard[0]`));
+  check(await b.waitFor(`${text('.card-view h2')} === ${JSON.stringify(bottomName)}`, 5000), `B reads the bottom card of the graveyard ("${bottomName}")`);
+  await b.shot('tt-5-bob-looks-at-graveyard');
+
+  // A focuses Bob: her tabletop shrinks to the picture-in-picture tile, and its expand button
+  // must take clicks (the tabletop's toolbar sits in the same corner).
+  await a.eval(`[...document.querySelectorAll('.rail-btn')].find((x) => x.textContent.includes('Player 2')).click()`);
+  check(await a.waitFor(`!!document.querySelector('.tile.host.pip .tile-expand')`), "focusing Bob puts A's tabletop in the small tile");
+  check(
+    await a.eval(`(() => { const btn = document.querySelector('.tile.host.pip .tile-expand'); const r = btn.getBoundingClientRect(); return [[0.5, 0.5], [0.15, 0.15], [0.85, 0.85]].every(([fx, fy]) => document.elementFromPoint(r.left + r.width * fx, r.top + r.height * fy) === btn); })()`),
+    "nothing covers the small tile's expand button",
+  );
+  await a.click('.tile.host.pip .tile-expand');
+  check(await a.waitFor(`!!document.querySelector('.tile.host.big')`), "clicking it brings A's tabletop back large");
 
   // A spectator sees the tabletop video too.
   await c.waitFor(`!!document.querySelector('.lobby')`);

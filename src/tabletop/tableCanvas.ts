@@ -1,4 +1,4 @@
-import { HAND_STRIP, MEMORY, SLOTS, STREAM_H, STREAM_W, memoryX } from './layout';
+import { HAND_STRIP, MEMORY, PHASE_DIAGRAM, PHASE_MAIN, PHASES, SLOTS, STREAM_H, STREAM_W, memoryX } from './layout';
 import { BOARD_H, BOARD_W, CARD_H, CARD_W, PILES, counterInk, counterText, ZONE_NAMES, type TCard, type TableSide } from './table';
 
 /**
@@ -80,6 +80,19 @@ export function publicCardAt(side: TableSide, x: number, y: number): { card: TCa
       const c = side.hand[i];
       return c.revealed ? { card: c, corners: rectCorners(r.x, r.y, r.w, r.h) } : null;
     }
+  }
+  return null;
+}
+
+/**
+ * The graveyard or banishment at (x, y) in the streamed picture, for the other player to look
+ * through: every card, top first, with face-down ones (banished face down) as null.
+ */
+export function publicPileAt(side: TableSide, x: number, y: number): { zone: 'graveyard' | 'banishment'; cards: (TCard | null)[] } | null {
+  for (const zone of ['graveyard', 'banishment'] as const) {
+    const s = SLOTS[zone];
+    if (side[zone].length && x >= s.x && x <= s.x + CARD_W && y >= s.y && y <= s.y + CARD_H)
+      return { zone, cards: [...side[zone]].reverse().map((c) => (c.faceDown ? null : c)) };
   }
   return null;
 }
@@ -181,6 +194,41 @@ function label(ctx: CanvasRenderingContext2D, text: string, count: number, x: nu
   ctx.fillText(String(count), x + w, y);
 }
 
+/** The turn phases along the top of the play area, as the board shows them (.tt-phases). */
+function drawPhases(ctx: CanvasRenderingContext2D) {
+  const font = (px: number, bold = false) => `${bold ? 'bold ' : ''}${px}px Georgia, "Times New Roman", serif`;
+  ctx.save();
+  ctx.fillStyle = 'rgba(226, 232, 240, 0.6)';
+  ctx.textBaseline = 'top';
+  ctx.font = font(18);
+  const names = PHASES.map((p, i) => `${i + 1}. ${p}`);
+  const arrow = '→';
+  const pad = 9;
+  const arrowW = ctx.measureText(arrow).width + 2 * pad;
+  const widths = names.map((n) => ctx.measureText(n).width);
+  const total = widths.reduce((a, b) => a + b, 0) + arrowW * (names.length - 1);
+  const left = PHASE_DIAGRAM.x - total / 2;
+  const rowY = PHASE_DIAGRAM.y + 28 + 3;
+  ctx.font = font(19, true);
+  ctx.fillText('Turn Phases', left, PHASE_DIAGRAM.y + 3);
+  ctx.font = font(18);
+  let x = left;
+  let mainX = 0;
+  names.forEach((n, i) => {
+    if (i > 0) {
+      ctx.fillText(arrow, x + pad, rowY);
+      x += arrowW;
+    }
+    ctx.fillText(n, x, rowY);
+    if (i === PHASE_MAIN) mainX = x + widths[i] / 2;
+    x += widths[i];
+  });
+  ctx.textAlign = 'center';
+  ctx.fillText('↓↑', mainX, rowY + 24);
+  ctx.fillText('5b. Combat', mainX, rowY + 44);
+  ctx.restore();
+}
+
 /** Draws the other player's view of `side` (STREAM_W × STREAM_H). */
 export function drawPublicView(ctx: CanvasRenderingContext2D, side: TableSide, images: DrawImages) {
   ctx.clearRect(0, 0, STREAM_W, STREAM_H);
@@ -196,6 +244,8 @@ export function drawPublicView(ctx: CanvasRenderingContext2D, side: TableSide, i
   ctx.strokeStyle = '#263140';
   ctx.lineWidth = 2;
   ctx.stroke();
+
+  drawPhases(ctx);
 
   // Slots and piles.
   ctx.setLineDash([8, 6]);

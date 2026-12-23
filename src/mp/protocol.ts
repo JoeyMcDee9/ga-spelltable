@@ -57,6 +57,14 @@ export const MAX_BACKLOG = 80;
 
 export type ScanFailure = 'nocard' | 'unrecognised' | 'busy' | 'nocamera';
 
+/** Virtual tabletop: the whole graveyard or banishment that was clicked, top card first; null = a face-down card (never named). */
+export interface PileWire {
+  zone: 'graveyard' | 'banishment';
+  cards: (string | null)[];
+}
+/** The most cards a pile in a reply can list. */
+export const MAX_PILE = 300;
+
 export type PeerMessage =
   | { t: 'hello'; v: number; name: string }
   /** Host → guest after (re)connecting: the host's copy of the shared game state wins. */
@@ -75,8 +83,8 @@ export type PeerMessage =
   | { t: 'media'; cam: boolean; mic: boolean }
   /** "What card is at (x, y) on your camera?" x, y are 0..1 of the video frame. */
   | { t: 'scanReq'; id: number; x: number; y: number }
-  | { t: 'scanRes'; id: number; ok: true; edition: string; confidence: 'strong' | 'possible'; alts: string[]; quad: [number, number][] }
-  | { t: 'scanRes'; id: number; ok: false; reason: ScanFailure }
+  | { t: 'scanRes'; id: number; ok: true; edition: string; confidence: 'strong' | 'possible'; alts: string[]; quad: [number, number][]; pile?: PileWire }
+  | { t: 'scanRes'; id: number; ok: false; reason: ScanFailure; pile?: PileWire }
   | { t: 'bye' };
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -175,20 +183,28 @@ export function parseMessage(raw: unknown): PeerMessage | null {
       return isInt(m.id, 0, 1e9) && isUnit(m.x) && isUnit(m.y) ? { t: 'scanReq', id: m.id, x: m.x, y: m.y } : null;
     case 'scanRes': {
       if (!isInt(m.id, 0, 1e9)) return null;
+      const pile = m.pile === undefined ? undefined : parsePile(m.pile);
+      if (pile === null) return null;
       if (m.ok === false) {
         const reasons: ScanFailure[] = ['nocard', 'unrecognised', 'busy', 'nocamera'];
-        return reasons.includes(m.reason as ScanFailure) ? { t: 'scanRes', id: m.id, ok: false, reason: m.reason as ScanFailure } : null;
+        return reasons.includes(m.reason as ScanFailure) ? { t: 'scanRes', id: m.id, ok: false, reason: m.reason as ScanFailure, ...(pile && { pile }) } : null;
       }
       if (m.ok !== true || !isId(m.edition) || (m.confidence !== 'strong' && m.confidence !== 'possible')) return null;
       if (!Array.isArray(m.alts) || m.alts.length > 5 || !m.alts.every(isId)) return null;
       if (!Array.isArray(m.quad) || m.quad.length !== 4 || !m.quad.every((p) => Array.isArray(p) && p.length === 2 && isUnit(p[0]) && isUnit(p[1]))) return null;
-      return { t: 'scanRes', id: m.id, ok: true, edition: m.edition, confidence: m.confidence, alts: m.alts as string[], quad: m.quad as [number, number][] };
+      return { t: 'scanRes', id: m.id, ok: true, edition: m.edition, confidence: m.confidence, alts: m.alts as string[], quad: m.quad as [number, number][], ...(pile && { pile }) };
     }
     case 'bye':
       return { t: 'bye' };
     default:
       return null;
   }
+}
+
+function parsePile(p: unknown): PileWire | null {
+  if (!isObj(p) || (p.zone !== 'graveyard' && p.zone !== 'banishment')) return null;
+  if (!Array.isArray(p.cards) || p.cards.length > MAX_PILE || !p.cards.every((c) => c === null || isId(c))) return null;
+  return { zone: p.zone, cards: p.cards as (string | null)[] };
 }
 
 function parseRoll(r: unknown): Roll | null {

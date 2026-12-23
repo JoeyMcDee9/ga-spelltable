@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { IMAGE_HOST } from '../recog/match/loadMatcher';
 import { DeckPanel } from './DeckPanel';
-import { DEFAULT_BACK, HAND_STRIP, MEMORY, SLOTS, STREAM_H, STREAM_W, memoryX } from './layout';
+import { DeckSetupPanel } from './DeckSetupPanel';
+import { DEFAULT_BACK, HAND_STRIP, MEMORY, PHASE_DIAGRAM, PHASE_MAIN, PHASES, SLOTS, STREAM_H, STREAM_W, memoryX } from './layout';
 import { PeekPanel } from './PeekPanel';
 import type { StageMarker } from '../app/VideoStage';
 import type { CardLookup } from './deckList';
@@ -10,10 +11,11 @@ import {
   type Counter, type PileZone, type TCard, type TableAction, type Zone,
 } from './table';
 import { streamHandSlot } from './tableCanvas';
-import type { TableHook } from './useTable';
+import type { SavedDeck, TableHook } from './useTable';
 import './tabletop.css';
 
-const ZOOM_KEY = 'archived-historia.tabletop.zoom';
+/** Screen pixels kept above the board for its toolbar. */
+const TOOLBAR_H = 46;
 /** Keys for counters on the card under the pointer (Shift: take one off). */
 const COUNTER_KEYS: Record<string, string> = { b: 'buff', d: 'damage', c: 'other' };
 const KEY_OF: Record<string, string> = { buff: 'B', damage: 'D', other: 'C' };
@@ -50,6 +52,34 @@ interface Grab {
   fy: number;
   w: number;
   h: number;
+  /** The other selected field cards, moving with it: where each lies from it (board units). */
+  group?: { card: TCard; dx: number; dy: number }[];
+  /** Screen pixels per board unit when it was grabbed. */
+  k: number;
+}
+
+/** A selection box being drawn on the field (board units), and what was selected before it (Ctrl adds to that). */
+interface SelectBox {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  base: string[];
+}
+
+/** Field cards a box (board units) touches, a rested card by its turned outline. */
+function cardsInBox(field: TCard[], b: SelectBox): string[] {
+  const [l, r] = [Math.min(b.x0, b.x1), Math.max(b.x0, b.x1)];
+  const [t, bt] = [Math.min(b.y0, b.y1), Math.max(b.y0, b.y1)];
+  return field
+    .filter((c) => {
+      const w = c.rested ? CARD_H : CARD_W;
+      const h = c.rested ? CARD_W : CARD_H;
+      const cx = c.x + CARD_W / 2;
+      const cy = c.y + CARD_H / 2;
+      return cx + w / 2 >= l && cx - w / 2 <= r && cy + h / 2 >= t && cy - h / 2 <= bt;
+    })
+    .map((c) => c.id);
 }
 
 export function Tabletop({ table, lookup, lookupError, onShowCard, markers, onPoint }: Props) {
@@ -60,7 +90,14 @@ export function Tabletop({ table, lookup, lookupError, onShowCard, markers, onPo
   const [drag, setDrag] = useState<(Grab & { x: number; y: number }) | null>(null);
   const [viewer, setViewer] = useState<PileZone | null>(null);
   const [decksOpen, setDecksOpen] = useState(false);
+  /** The deck check before a new game: the deck, and a note for the player (e.g. lines of the import that weren't cards). */
+  const [setup, setSetup] = useState<{ deck: SavedDeck; notice?: string } | null>(null);
   const [hoverId, setHoverId] = useState<string | null>(null);
+  /** Selected field cards (Ctrl+click, or a box drawn on the field): they move and turn together. */
+  const [selection, setSelection] = useState<string[]>([]);
+  const [box, setBox] = useState<SelectBox | null>(null);
+  const boxRef = useRef(box);
+  boxRef.current = box;
   const [toast, setToast] = useState<string | null>(null);
   /** The main deck's right-click menu, at a point in the board area; `glimpse`: only the Glimpse row (from the deck's Glimpse button). */
   const [menu, setMenu] = useState<{ x: number; y: number; glimpse?: boolean } | null>(null);
@@ -70,7 +107,6 @@ export function Tabletop({ table, lookup, lookupError, onShowCard, markers, onPo
   /** A card's right-click menu. */
   const [cardMenu, setCardMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   /** A large picture of the card under the pointer, on the side away from it. */
-  const [zoomOn, setZoomOn] = useState(() => localStorage.getItem(ZOOM_KEY) !== 'off');
   const [zoom, setZoom] = useState<{ id: string; right: boolean } | null>(null);
   const hoverRight = useRef(false);
   const [counterTypes, setCounterTypes] = useState(loadCounterTypes);
@@ -85,13 +121,15 @@ export function Tabletop({ table, lookup, lookupError, onShowCard, markers, onPo
   const dragRef = useRef(drag);
   dragRef.current = drag;
 
-  // The board keeps its proportions and fills the space it has.
+  // The board keeps its proportions and fills the space it has below the toolbar (which would
+  // otherwise cover the phase diagram and any card along the top).
   useLayoutEffect(() => {
     const el = wrapRef.current;
     if (!el) return;
     const measure = () => {
-      const k = Math.min(el.clientWidth / BOARD_W, el.clientHeight / BOARD_H);
-      setFit({ k, x: (el.clientWidth - BOARD_W * k) / 2, y: (el.clientHeight - BOARD_H * k) / 2 });
+      const h = Math.max(1, el.clientHeight - TOOLBAR_H);
+      const k = Math.min(el.clientWidth / BOARD_W, h / BOARD_H);
+      setFit({ k, x: (el.clientWidth - BOARD_W * k) / 2, y: TOOLBAR_H + (h - BOARD_H * k) / 2 });
     };
     measure();
     const ro = new ResizeObserver(measure);
@@ -110,6 +148,14 @@ export function Tabletop({ table, lookup, lookupError, onShowCard, markers, onPo
     return e ? IMAGE_HOST + e.img : '';
   }, [lookup]);
   const nameOf = (c: TCard) => lookup?.byEdition.get(c.edition)?.n ?? 'Card';
+
+  /** The selection as it stands: only cards still on the field. */
+  const selected = useMemo(() => new Set(selection.filter((id) => side.field.some((c) => c.id === id))), [selection, side.field]);
+  /** The field cards a key acts on: the whole selection if the card under the pointer is in it, else just that card. */
+  const groupOf = useCallback(
+    (id: string): TCard[] | null => (selected.size > 1 && selected.has(id) ? side.field.filter((c) => selected.has(c.id)) : null),
+    [selected, side.field],
+  );
 
   const draw = useCallback(
     (n: number) => {
@@ -137,7 +183,7 @@ export function Tabletop({ table, lookup, lookupError, onShowCard, markers, onPo
     const onKey = (e: KeyboardEvent) => {
       const t = e.target;
       if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement) return;
-      if (peek) return;
+      if (peek || setup) return;
       const k = e.key.toLowerCase();
       if ((e.ctrlKey || e.metaKey) && !e.altKey && (k === 'z' || k === 'y')) {
         if (k === 'y' || e.shiftKey) redo();
@@ -157,9 +203,18 @@ export function Tabletop({ table, lookup, lookupError, onShowCard, markers, onPo
         }
         return;
       }
+      const group = hoverId ? groupOf(hoverId) : null;
       if (hoverId && COUNTER_KEYS[k] && side.field.some((c) => c.id === hoverId)) {
-        dispatch({ t: 'counter', id: hoverId, kind: COUNTER_KEYS[k], delta: e.shiftKey ? -1 : 1 });
+        const ids = group ? group.map((c) => c.id) : [hoverId];
+        dispatch({ t: 'batch', actions: ids.map((id) => ({ t: 'counter', id, kind: COUNTER_KEYS[k], delta: e.shiftKey ? -1 : 1 })) });
         e.stopPropagation();
+        return;
+      }
+      // A selection turns together: all face up if all were face down, else all face down (the same for rest / wake).
+      if (group && (k === 'f' || k === 'r')) {
+        const all = group.every((c) => (k === 'f' ? c.faceDown : c.rested));
+        const turn = group.filter((c) => (k === 'f' ? c.faceDown : c.rested) === all);
+        dispatch({ t: 'batch', actions: turn.map((c) => ({ t: k === 'f' ? 'flip' : 'rest', id: c.id }) as TableAction) });
         return;
       }
       if (k === 'v' && hoverId && (side.hand.some((c) => c.id === hoverId) || side.memory.some((c) => c.id === hoverId))) {
@@ -178,11 +233,14 @@ export function Tabletop({ table, lookup, lookupError, onShowCard, markers, onPo
         setViewer(null);
         setDecksOpen(false);
         e.stopImmediatePropagation();
+      } else if (e.key === 'Escape' && selected.size) {
+        setSelection([]);
+        e.stopImmediatePropagation();
       }
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [draw, dispatch, hoverId, viewer, decksOpen, peek, menu, cardMenu, side, undo, redo]);
+  }, [draw, dispatch, hoverId, viewer, decksOpen, peek, setup, menu, cardMenu, side, undo, redo, groupOf, selected]);
 
   // Menus close on a press anywhere else.
   useEffect(() => {
@@ -199,14 +257,10 @@ export function Tabletop({ table, lookup, lookupError, onShowCard, markers, onPo
 
   // The large picture follows the pointer after a moment, so sweeping across the table doesn't flash it.
   useEffect(() => {
-    if (!zoomOn || !hoverId || drag || cardMenu) return setZoom(null);
+    if (!hoverId || drag || cardMenu) return setZoom(null);
     const t = setTimeout(() => setZoom({ id: hoverId, right: hoverRight.current }), 300);
     return () => clearTimeout(t);
-  }, [zoomOn, hoverId, drag, cardMenu]);
-  const toggleZoom = () => {
-    localStorage.setItem(ZOOM_KEY, zoomOn ? 'off' : 'on');
-    setZoomOn(!zoomOn);
-  };
+  }, [hoverId, drag, cardMenu]);
 
   /** Right-click on a card in the field, hand or memory: its menu. */
   const openCardMenu = (e: React.MouseEvent, card: TCard) => {
@@ -239,6 +293,7 @@ export function Tabletop({ table, lookup, lookupError, onShowCard, markers, onPo
 
   const click = useCallback(
     (g: Grab) => {
+      setSelection([]);
       if (g.from === 'main') return;
       if (g.from === 'material' || g.from === 'graveyard' || g.from === 'banishment') {
         if (!viewer) return setViewer(g.from);
@@ -254,6 +309,31 @@ export function Tabletop({ table, lookup, lookupError, onShowCard, markers, onPo
       const target = document.elementsFromPoint(x, y).find((el): el is HTMLElement => el instanceof HTMLElement && !!el.dataset.drop);
       if (!target) return;
       const to = target.dataset.drop as Zone;
+      if (g.group) {
+        // The selection moves as one: on the field, keeping their places around the grabbed card and
+        // their order front to back; elsewhere, one after another.
+        const all = [{ card: g.card, dx: 0, dy: 0 }, ...g.group];
+        const order = new Map(side.field.map((c, i) => [c.id, i]));
+        all.sort((a, b) => (order.get(a.card.id) ?? 0) - (order.get(b.card.id) ?? 0));
+        let actions: TableAction[];
+        if (to === 'field') {
+          const r = boardRef.current!.getBoundingClientRect();
+          const k = r.width / BOARD_W;
+          const bx = (x - r.left) / k - g.fx * CARD_W;
+          const by = (y - r.top) / k - g.fy * CARD_H;
+          actions = all.map((m) => ({ t: 'move', id: m.card.id, to, x: bx + m.dx, y: by + m.dy }));
+        } else if (to === 'hand' || to === 'memory') {
+          const centres = [...target.querySelectorAll<HTMLElement>('[data-card]')].map((el) => {
+            const r = el.getBoundingClientRect();
+            return r.left + r.width / 2;
+          });
+          const at = centres.filter((c) => c < x).length;
+          // Left to right as they lay on the field.
+          actions = [...all].sort((a, b) => a.dx - b.dx).map((m, i) => ({ t: 'move', id: m.card.id, to, index: at + i }));
+        } else actions = all.map((m) => ({ t: 'move', id: m.card.id, to }));
+        dispatch({ t: 'batch', actions });
+        return;
+      }
       if (to === 'field') {
         const r = boardRef.current!.getBoundingClientRect();
         const k = r.width / BOARD_W;
@@ -269,7 +349,7 @@ export function Tabletop({ table, lookup, lookupError, onShowCard, markers, onPo
         dispatch({ t: 'move', id: g.card.id, to, index: centres.filter((c) => c < x).length });
       } else dispatch({ t: 'move', id: g.card.id, to });
     },
-    [dispatch],
+    [dispatch, side.field],
   );
 
   // Press on a card, then either let go (a click) or move a few pixels (a drag).
@@ -302,8 +382,56 @@ export function Tabletop({ table, lookup, lookupError, onShowCard, markers, onPo
     if (e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
+    // Ctrl+click: add the field card to the selection, or take it out.
+    if (from === 'field' && (e.ctrlKey || e.metaKey)) {
+      setSelection(selected.has(card.id) ? [...selected].filter((id) => id !== card.id) : [...selected, card.id]);
+      return;
+    }
+    // A selected card brings the rest of the selection with it; any other card ends the selection.
+    const group =
+      from === 'field' && selected.size > 1 && selected.has(card.id)
+        ? side.field.filter((c) => selected.has(c.id) && c.id !== card.id).map((c) => ({ card: c, dx: c.x - card.x, dy: c.y - card.y }))
+        : undefined;
+    if (!group && selected.size) setSelection([]);
     const r = e.currentTarget.getBoundingClientRect();
-    pending.current = { card, from, fx: (e.clientX - r.left) / r.width, fy: (e.clientY - r.top) / r.height, w: r.width, h: r.height, x0: e.clientX, y0: e.clientY };
+    const k = (boardRef.current?.getBoundingClientRect().width ?? BOARD_W) / BOARD_W;
+    pending.current = { card, from, fx: (e.clientX - r.left) / r.width, fy: (e.clientY - r.top) / r.height, w: r.width, h: r.height, x0: e.clientX, y0: e.clientY, group, k };
+  };
+
+  /** Board units under a screen point. */
+  const boardAt = (x: number, y: number) => {
+    const r = boardRef.current!.getBoundingClientRect();
+    const k = r.width / BOARD_W;
+    return { x: (x - r.left) / k, y: (y - r.top) / k };
+  };
+  // Drawing a selection box on the field, like on a desktop.
+  useEffect(() => {
+    if (!box) return;
+    const move = (e: PointerEvent) => {
+      const b = boxRef.current;
+      if (!b) return;
+      const p = boardAt(e.clientX, e.clientY);
+      const next = { ...b, x1: p.x, y1: p.y };
+      setBox(next);
+      const inBox = cardsInBox(side.field, next);
+      setSelection([...b.base, ...inBox.filter((id) => !b.base.includes(id))]);
+    };
+    const up = () => setBox(null);
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    return () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+    };
+  }, [box !== null, side.field]); // eslint-disable-line react-hooks/exhaustive-deps
+  const startBox = (e: ReactPointerEvent<HTMLElement>) => {
+    // Only on the bare field (cards and piles take their own presses).
+    if (e.button !== 0 || e.target !== e.currentTarget) return;
+    e.preventDefault();
+    const p = boardAt(e.clientX, e.clientY);
+    const base = e.ctrlKey || e.metaKey ? [...selected] : [];
+    setSelection(base);
+    setBox({ x0: p.x, y0: p.y, x1: p.x, y1: p.y, base });
   };
   const hover = (card: TCard) => ({
     onPointerEnter: (e: ReactPointerEvent<HTMLElement>) => {
@@ -330,6 +458,8 @@ export function Tabletop({ table, lookup, lookupError, onShowCard, markers, onPo
     );
 
   const dragging = drag?.card.id;
+  /** Cards being dragged: hidden where they lie, shown under the pointer. */
+  const draggingIds = new Set(drag ? [drag.card.id, ...(drag.group ?? []).map((m) => m.card.id)] : []);
 
   return (
     <div className="tabletop">
@@ -339,6 +469,7 @@ export function Tabletop({ table, lookup, lookupError, onShowCard, markers, onPo
           ref={boardRef}
           data-drop="field"
           style={{ width: BOARD_W, height: BOARD_H, transform: `translate(${fit.x}px, ${fit.y}px) scale(${fit.k})` }}
+          onPointerDown={startBox}
           onContextMenu={(e) => {
             if (!onPoint) return;
             e.preventDefault();
@@ -347,6 +478,7 @@ export function Tabletop({ table, lookup, lookupError, onShowCard, markers, onPo
             onPoint(Math.min(1, Math.max(0, (e.clientX - r.left) / k / STREAM_W)), Math.min(1, Math.max(0, (e.clientY - r.top) / k / STREAM_H)));
           }}
         >
+          <PhaseDiagram />
           {PILES.map((z) => {
             const pile = side[z];
             const top = pile[pile.length - 1];
@@ -424,13 +556,27 @@ export function Tabletop({ table, lookup, lookupError, onShowCard, markers, onPo
             <div className="tt-label">
               Memory <b>{side.memory.length}</b>
             </div>
+            {side.memory.length > 0 && (
+              <button
+                type="button"
+                className="tt-recollect"
+                title="Recollection: put every card in your memory back into your hand"
+                onClick={() => {
+                  const n = side.memory.length;
+                  dispatch({ t: 'batch', actions: side.memory.map((c): TableAction => ({ t: 'move', id: c.id, to: 'hand' })) });
+                  setToast(n === 1 ? 'Recollected a card' : `Recollected ${n} cards`);
+                }}
+              >
+                Recollect
+              </button>
+            )}
           </div>
 
           {side.field.map((c) =>
-            c.id === dragging ? null : (
+            draggingIds.has(c.id) ? null : (
               <div
                 key={c.id}
-                className={`tt-card tt-field${c.rested ? ' rested' : ''}${hoverId === c.id ? ' hover' : ''}`}
+                className={`tt-card tt-field${c.rested ? ' rested' : ''}${hoverId === c.id ? ' hover' : ''}${selected.has(c.id) ? ' selected' : ''}`}
                 data-card={c.id}
                 style={{ left: c.x, top: c.y }}
                 onPointerDown={(e) => grab(e, c, 'field')}
@@ -440,6 +586,13 @@ export function Tabletop({ table, lookup, lookupError, onShowCard, markers, onPo
                 {face(c)}
               </div>
             ),
+          )}
+
+          {box && (
+            <div
+              className="tt-marquee"
+              style={{ left: Math.min(box.x0, box.x1), top: Math.min(box.y0, box.y1), width: Math.abs(box.x1 - box.x0), height: Math.abs(box.y1 - box.y0) }}
+            />
           )}
 
           {markers && markers.length > 0 && (
@@ -479,9 +632,6 @@ export function Tabletop({ table, lookup, lookupError, onShowCard, markers, onPo
         <div className="tt-toolbar">
           <button type="button" onClick={() => setDecksOpen((o) => !o)} className={decksOpen ? 'active' : undefined}>
             {table.deck ? table.deck.name : 'Decks'} ▾
-          </button>
-          <button type="button" onClick={toggleZoom} className={zoomOn ? 'active' : undefined} title="Show a large picture of the card under the pointer">
-            Zoom
           </button>
           <button type="button" onClick={redo} disabled={!table.canRedo} title="Redo (Ctrl+Y)">Redo</button>
           <button type="button" onClick={undo} disabled={!table.canUndo} title="Undo (Ctrl+Z)">Undo</button>
@@ -594,7 +744,34 @@ export function Tabletop({ table, lookup, lookupError, onShowCard, markers, onPo
           />
         )}
 
-        {decksOpen && lookup && <DeckPanel table={table} lookup={lookup} onClose={() => setDecksOpen(false)} />}
+        {decksOpen && lookup && (
+          <DeckPanel
+            table={table}
+            lookup={lookup}
+            onClose={() => setDecksOpen(false)}
+            onSetup={(deck, notice) => {
+              setDecksOpen(false);
+              setSetup({ deck, notice });
+            }}
+          />
+        )}
+        {setup && lookup && (
+          <DeckSetupPanel
+            deck={setup.deck}
+            lookup={lookup}
+            img={img}
+            notice={setup.notice}
+            inGame={side.field.length + side.hand.length + side.main.length > 0}
+            onShow={onShowCard}
+            onCancel={() => setSetup(null)}
+            onStart={(parts) => {
+              const deck = { ...setup.deck, ...parts };
+              table.saveDeck(deck);
+              table.newGame(deck);
+              setSetup(null);
+            }}
+          />
+        )}
         {toast && <div className="toast">{toast}</div>}
       </div>
 
@@ -618,6 +795,18 @@ export function Tabletop({ table, lookup, lookupError, onShowCard, markers, onPo
           {(drag.from === 'main' || drag.from === 'material') && drag.card.faceDown && !viewer ? <CardBack sleeve={sleeve} /> : face(drag.card)}
         </div>
       )}
+      {drag?.group?.map((m) => {
+        // Placed around the grabbed card as they lay on the field (its picture's centre is the grabbed card's).
+        const w = CARD_W * drag.k;
+        const h = CARD_H * drag.k;
+        const left = drag.x - drag.fx * drag.w + drag.w / 2 - w / 2 + m.dx * drag.k;
+        const top = drag.y - drag.fy * drag.h + drag.h / 2 - h / 2 + m.dy * drag.k;
+        return (
+          <div key={m.card.id} className={`tt-card tt-ghost${m.card.rested ? ' rested' : ''}`} style={{ width: w, height: h, left, top }}>
+            {face(m.card)}
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -917,5 +1106,30 @@ export function CardBack({ sleeve }: { sleeve: string | null }) {
     <div className="tt-back tt-back-default" aria-label="Card back" />
   ) : (
     <img className="tt-back" src={src} alt="Card back" draggable={false} onError={() => setFailed(src)} />
+  );
+}
+
+/** The turn phases along the top of the play area, as printed on Grand Archive's playmat. Cards lie over it. */
+function PhaseDiagram() {
+  return (
+    <div className="tt-phases" style={{ left: PHASE_DIAGRAM.x, top: PHASE_DIAGRAM.y }} aria-label="Turn phases">
+      <div className="tt-phases-title">Turn Phases</div>
+      <div className="tt-phases-row">
+        {PHASES.map((p, i) => (
+          <span key={p} className="tt-phase">
+            {i > 0 && <span className="tt-phases-arrow">→</span>}
+            <span className="tt-phase-name">
+              {i + 1}. {p}
+              {i === PHASE_MAIN && (
+                <span className="tt-phases-combat">
+                  <span>↓↑</span>
+                  5b. Combat
+                </span>
+              )}
+            </span>
+          </span>
+        ))}
+      </div>
+    </div>
   );
 }

@@ -3,13 +3,12 @@ import { ChampionPicker, championFromCard } from '../app/ChampionPicker';
 import { LifeCounter } from '../app/LifeCounter';
 import { SettingsPanel } from '../app/SettingsPanel';
 import { Sidebar } from '../app/Sidebar';
-import { useClickScan, type Identified, type ShownCard } from '../app/useClickScan';
+import { useClickScan, type Identified } from '../app/useClickScan';
 import type { ChampionPick, LifeState, PlayerLife, Side } from '../app/useLife';
 import { useSettings } from '../app/useSettings';
 import { isTestTableRequested } from '../camera/testTable';
 import { useCamera } from '../camera/useCamera';
 import { useMicrophone } from '../camera/useMicrophone';
-import type { Quad } from '../recog/detect/quad';
 import type { Point } from '../recog/geometry';
 import { ChatLog } from './ChatLog';
 import { CopyCodeButton } from './CopyCodeButton';
@@ -17,10 +16,11 @@ import { DisplayRail, type DisplayMode } from './DisplayRail';
 import { nameOf, wire } from './game/gameState';
 import { MatchStage, type TileInfo } from './MatchStage';
 import { MicMenu } from './MicMenu';
-import { otherRole, type Role } from './protocol';
+import { MAX_PILE, otherRole, type Role } from './protocol';
 import { useMatch, type MatchOptions, type MatchStatus } from './useMatch';
 import { STREAM_H, STREAM_W } from '../tabletop/layout';
-import { publicCardAt } from '../tabletop/tableCanvas';
+import { publicCardAt, publicPileAt } from '../tabletop/tableCanvas';
+import { identifiedFromReply } from './scanReply';
 import { Tabletop } from '../tabletop/Tabletop';
 import { useTableStream } from '../tabletop/useTableStream';
 import { useCardLookup, useTable } from '../tabletop/useTable';
@@ -101,13 +101,17 @@ export function MatchApp({ options, onLeave }: Props) {
       if (camera.tabletop) {
         if (!camOnRef.current) return { ok: false, reason: 'nocamera' };
         const hit = publicCardAt(tableSide.current, x * STREAM_W, y * STREAM_H);
-        if (!hit) return { ok: false, reason: 'nocard' };
+        // On the graveyard or banishment: the whole pile too, for them to look through.
+        const found = publicPileAt(tableSide.current, x * STREAM_W, y * STREAM_H);
+        const pile = found && { zone: found.zone, cards: found.cards.slice(0, MAX_PILE).map((c) => c?.edition ?? null) };
+        if (!hit) return { ok: false, reason: 'nocard', ...(pile && { pile }) };
         return {
           ok: true,
           edition: hit.card.edition,
           confidence: 'strong',
           alts: [],
           quad: hit.corners.map(([px, py]) => [clamp01(px / STREAM_W), clamp01(py / STREAM_H)] as [number, number]),
+          ...(pile && { pile }),
         };
       }
       const v = localVideo.current;
@@ -130,18 +134,7 @@ export function MatchApp({ options, onLeave }: Props) {
     void scan.scan(video, point, 'remote', async (): Promise<Identified | null> => {
       const w = video.videoWidth;
       const h = video.videoHeight;
-      const r = await requestScan(point.x / w, point.y / h);
-      if (!r) return null;
-      if (!r.ok) return r.reason === 'nocard' || r.reason === 'unrecognised' ? { ok: false, reason: r.reason } : null;
-      const card = scan.cardByEdition(r.edition);
-      if (!card) return null;
-      return {
-        ok: true,
-        card,
-        confidence: r.confidence,
-        alternatives: r.alts.map(scan.cardByEdition).filter((c): c is ShownCard => !!c),
-        quad: r.quad.map(([x, y]) => ({ x: x * w, y: y * h })) as Quad,
-      };
+      return identifiedFromReply(await requestScan(point.x / w, point.y / h), w, h, scan.cardByEdition);
     });
 
   // ---- life & champions ----
@@ -354,6 +347,7 @@ export function MatchApp({ options, onLeave }: Props) {
         ready={state.ready}
         loadError={state.loadError}
         scanInfo={state.lastScan}
+        pile={state.pile}
         onAddToTable={camera.tabletop ? (card) => table.generate(card.key, card.entry.e) : undefined}
         onShow={scan.show}
         search={scan.search}

@@ -126,6 +126,15 @@ html.fixed-1080p .card-image { max-height: 560px; }
 }
 .alt-list button:hover { border-color: var(--accent); }
 .alt-list img { width: 100%; border-radius: 5px; }
+/* Another player's graveyard or banishment (virtual tabletop), top card first */
+.pile-list { margin-top: 16px; border-top: 1px solid #2a303b; padding-top: 12px; }
+.pile-list .label { color: var(--muted); font-size: 14px; margin-bottom: 8px; }
+.pile-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.pile-grid button { padding: 0; border: 2px solid transparent; border-radius: 6px; background: none; cursor: pointer; aspect-ratio: 5 / 7; }
+.pile-grid button:hover { border-color: #3a4352; }
+.pile-grid button.active { border-color: var(--accent); }
+.pile-grid img { width: 100%; height: 100%; object-fit: cover; border-radius: 4px; display: block; }
+.pile-hidden { aspect-ratio: 5 / 7; display: grid; place-items: center; border: 1px dashed #3a4352; border-radius: 6px; color: var(--muted); font-size: 11px; text-align: center; }
 .alt-list span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 
 .history { display: flex; gap: 6px; padding: 10px 12px; border-top: 1px solid #232934; background: #12151b; }
@@ -443,8 +452,10 @@ button.primary:hover { filter: brightness(1.08); }
   text-align: center; padding: 20px; pointer-events: none; background: rgba(7, 8, 11, 0.75);
 }
 .tile.pip .tile-placeholder { font-size: 13px; }
+/* Above anything the tile holds: the virtual tabletop's toolbar (z-index 5), menus (30) and
+   markers (40) sit in the same corner of a picture-in-picture tile and would take its clicks. */
 .tile-expand {
-  position: absolute; top: 8px; right: 8px; z-index: 3; width: 30px; height: 30px; background: rgba(0, 0, 0, 0.62);
+  position: absolute; top: 8px; right: 8px; z-index: 50; width: 30px; height: 30px; background: rgba(0, 0, 0, 0.62);
   border: 1px solid #3a4352; border-radius: 6px; cursor: pointer; font-size: 16px; line-height: 1;
 }
 .tile-expand:hover { border-color: var(--accent); }

@@ -90,3 +90,36 @@ export function parseDeckList(text: string, lookup: CardLookup): ParsedDeck {
 }
 
 export const deckSize = (list: DeckEntry[]) => list.reduce((n, c) => n + c.qty, 0);
+
+export type DeckPart = 'material' | 'main' | 'side';
+
+/** A deck as it will be played: the material and main decks, and the sideboard beside them. */
+export interface DeckSetup extends PlayableDeck {
+  side: DeckEntry[];
+}
+
+/**
+ * A saved deck's three parts. Decks saved before sideboards were kept have no `side`: theirs
+ * is read again from the list they were imported from.
+ */
+export function deckSetup(deck: PlayableDeck & { side?: DeckEntry[]; text: string }, lookup: CardLookup): DeckSetup {
+  return { material: deck.material, main: deck.main, side: deck.side ?? parseDeckList(deck.text, lookup).side };
+}
+
+/** The deck exactly as its list was imported, for undoing every swap. */
+export function setupFromList(text: string, lookup: CardLookup): DeckSetup {
+  const { material, main, side } = parseDeckList(text, lookup);
+  return { material, main, side };
+}
+
+/** Where a card from the sideboard goes in the deck: champions, regalia and masteries to the material deck, the rest to the main deck. */
+export const deckPartFor = (m: CardMeta | undefined): 'material' | 'main' => (homeZone(m) === 'material' ? 'material' : 'main');
+
+/** Moves `n` copies of a card (all of them if it has fewer) from one part of the deck to another. */
+export function moveCopies(d: DeckSetup, key: string, from: DeckPart, to: DeckPart, n = 1): DeckSetup {
+  const have = d[from].find((c) => c.key === key);
+  if (!have || from === to || n < 1) return d;
+  const k = Math.min(n, have.qty);
+  const left = d[from].flatMap((c) => (c.key !== key ? [c] : c.qty > k ? [{ ...c, qty: c.qty - k }] : []));
+  return { ...d, [from]: left, [to]: add(d[to], key, have.edition, k) };
+}

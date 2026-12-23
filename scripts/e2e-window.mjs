@@ -51,8 +51,9 @@ export async function connectWindow(port, shots) {
       if (!r) throw new Error(`no element ${selector}`);
       await w.mouse(r.x, r.y);
     },
-    async mouse(x, y, button = 'left') {
-      for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button, clickCount: 1 });
+    /** A click at (x, y). `modifiers`: 2 holds Ctrl (1 Alt, 4 Meta, 8 Shift). */
+    async mouse(x, y, button = 'left', modifiers = 0) {
+      for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button, clickCount: 1, modifiers });
     },
     async type(selector, text) {
       await evalv(`document.querySelector(${JSON.stringify(selector)}).focus(); document.querySelector(${JSON.stringify(selector)}).select?.()`);
