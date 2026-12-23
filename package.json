@@ -2,7 +2,7 @@
   "name": "archived-historia",
   "productName": "Archived Historia",
   "private": true,
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "Click cards on a webcam view to identify Grand Archive cards; built for streaming through OBS.",
   "author": {
     "name": "Archived Historia"
